@@ -22,7 +22,8 @@ connectDB();
 
 const app = express();
 const server = http.createServer(app);
-const clientOrigins = (process.env.CLIENT_URL || "http://localhost:5173").split(",").map(origin => origin.trim()).filter(Boolean);
+const defaultClientUrl = process.env.RENDER ? "https://unihub-dupe.pages.dev" : "http://localhost:5173";
+const clientOrigins = (process.env.CLIENT_URL || defaultClientUrl).split(",").map(origin => origin.trim()).filter(Boolean);
 const io = new Server(server, { cors: { origin: clientOrigins, credentials: true } });
 app.set("io", io);
 app.use(cors({ origin: clientOrigins, credentials: true }));
