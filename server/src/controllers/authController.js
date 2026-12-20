@@ -24,6 +24,7 @@ export const startOAuth=(provider)=>(req,res)=>{
  const callback=`${serverUrl()}/api/auth/${provider}/callback`;
  const url=new URL(config.url);url.search=new URLSearchParams({client_id:config.id,redirect_uri:callback,response_type:"code",scope:config.scope,state,prompt:"select_account"}).toString();res.redirect(url.toString());
 };
+export const updateProfile=async(req,res)=>{try{const{name,university="",course=""}=req.body;if(!name?.trim())return res.status(400).json({message:"Name is required."});const user=await User.findByIdAndUpdate(req.user.id,{name:name.trim(),university,course},{new:true,runValidators:true}).select("-password");if(!user)return res.status(404).json({message:"Account not found."});res.json(publicUser(user))}catch(e){res.status(500).json({message:e.message})}};
 export const finishOAuth=(provider)=>(req,res)=>{
  (async()=>{
   const state=req.query.state,cookie=cookieValue(req);clearState(res);
