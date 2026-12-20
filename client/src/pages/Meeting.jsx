@@ -73,7 +73,7 @@ export default function Meeting() {
     if (!meeting) return;
     let active = true;
     const start = async () => {
-      try { const { data } = await api.get("/meetings/ice"); if (data.iceServers?.length) iceServers.current = data.iceServers; } catch { /* public STUN remains available */ }
+      try { const { data } = await api.get("/meetings/ice"); if (data.iceServers?.length) iceServers.current = data.iceServers; if (!data.turnAvailable) setError("TURN relay is unavailable; some networks may not pass camera or microphone media."); } catch { /* public STUN remains available */ }
       const devices = navigator.mediaDevices;
       const [audioResult, videoResult] = devices ? await Promise.allSettled([
         devices.getUserMedia({ audio: true, video: false }),
