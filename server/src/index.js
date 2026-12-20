@@ -101,9 +101,14 @@ io.on("connection", socket => {
       io.to(room).emit("participants", [...current.values()]);
     } catch { reply({ error: "Could not join this meeting." }); }
   });
-  socket.on("webrtc:signal", ({ to, signal }) => {
-    const room = socket.data.meetingId;
-    if (!room || !signal || !to) { console.warn("[meeting] Dropped WebRTC signal; sender is not in a meeting room."); return; }
+  socket.on("webrtc:signal", async ({ meetingId, to, signal }) => {
+    const room = meetingId || socket.data.meetingId;
+    const current = participants.get(room);
+    if (!room || !signal || !to || !current?.has(socket.user.id)) { console.warn("[meeting] Dropped WebRTC signal; sender is not registered in that meeting."); return; }
+    if (socket.data.meetingId !== room) {
+      await socket.join(room);
+      socket.data.meetingId = room;
+    }
     socket.to(room).emit("webrtc:signal", { from: socket.user.id, to, signal });
     console.info(`[meeting] Forwarded WebRTC ${signal.description?.type || (signal.candidate ? "ICE candidate" : "signal")}.`);
   });
