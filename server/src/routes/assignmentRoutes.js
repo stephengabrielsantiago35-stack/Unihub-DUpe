@@ -1,9 +1,10 @@
 import { Router } from "express";
 import { listAssignments, createAssignment, updateAssignment, deleteAssignment } from "../controllers/assignmentController.js";
 import { protect } from "../middleware/auth.js";
+import { asyncHandler } from "../middleware/asyncHandler.js";
 const r = Router();
-r.get("/", protect, listAssignments);
-r.post("/", protect, createAssignment);
-r.put("/:id", protect, updateAssignment);
-r.delete("/:id", protect, deleteAssignment);
+r.get("/", protect, asyncHandler(listAssignments));
+r.post("/", protect, asyncHandler(createAssignment));
+r.put("/:id", protect, asyncHandler(updateAssignment));
+r.delete("/:id", protect, asyncHandler(deleteAssignment));
 export default r;

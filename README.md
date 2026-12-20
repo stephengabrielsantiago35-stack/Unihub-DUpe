@@ -48,9 +48,10 @@ Renderâ€™s free Web Services sleep after 15 minutes without inbound HTTP or
 After both services are created, update the Pages `VITE_API_URL` and `VITE_SOCKET_URL` values with the actual Render URL, and update Renderâ€™s `CLIENT_URL` and `SERVER_PUBLIC_URL` with the final public origins. Add the Microsoft production callback `https://<render-service>.onrender.com/api/auth/microsoft/callback` to the Microsoft app registration. Add the equivalent Google callback if enabled. Redeploy both services after changing environment values.
 
 Never commit `.env` files or provider credentials. Set production values in the hosting dashboards.
+- `SFU_APP_ID` and `SFU_APP_SECRET` � Cloudflare Realtime SFU credentials; keep the secret in Render only
 
 ## Study group meetings
-Group owners can start an instant room from Study Groups. Scheduled sessions activate a room at their start time; joined members can enter from the group card. Sessions more than 30 minutes late are marked missed. Meetings use a peer-to-peer WebRTC mesh capped at eight people, which suits small study circles; larger rooms should move to an SFU such as LiveKit or Jitsi.
+Group owners can start an instant room from Study Groups. Scheduled sessions activate a room at their start time; joined members can enter from the group card. Sessions more than 30 minutes late are marked missed. Meeting camera and microphone media is published through Cloudflare Realtime SFU. Keep `SFU_APP_SECRET` on the backend; browsers receive only negotiated media session data.
 
 Camera and microphone access requires HTTPS outside localhost. Browsers first use public STUN servers. For restrictive networks, configure Cloudflare Realtime TURN with `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` in the backend environment, or configure coturn in `use-auth-secret` mode with `TURN_URL` and `TURN_SHARED_SECRET`. TURN secrets stay on the server.
 

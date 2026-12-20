@@ -129,6 +129,7 @@ export default function Meeting() {
       const socketUrl = import.meta.env.VITE_SOCKET_URL || (api.defaults.baseURL.startsWith("http") ? api.defaults.baseURL.replace(/\/api\/?$/, "") : window.location.origin);
       const client = io(socketUrl, { auth: { token: localStorage.getItem("token") }, reconnection: true, reconnectionAttempts: 8 }); socket.current = client;
       client.on("connect", () => { client.emit("meeting:join", { meetingId }, response => { if (response.error) { setError(response.error); return; } setPeople([response.self, ...response.participants]); setConnected(true); client.emit("participant:media", { audio: !!localStream.current?.getAudioTracks().length, video: !!localStream.current?.getVideoTracks().length }); void publishMedia(); }); });
+      client.on("disconnect", () => { published.current = false; peers.current.get("__publisher__")?.close(); peers.current.delete("__publisher__"); sfuPeers.current.forEach(pc => pc.close()); sfuPeers.current.clear(); setRemoteStreams({}); setPeerStates({}); setConnected(false); });
       client.on("connect_error", e => setError(e.message || "Meeting connection failed."));
       client.on("participant-joined", p => setPeople(old => old.some(x => x.userId === p.userId) ? old : [...old, p]));
       client.on("participants", list => setPeople(old => { const self = old.find(x => x.userId === user._id); return self ? [self, ...list.filter(p => p.userId !== user._id)] : list; }));

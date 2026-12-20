@@ -1,7 +1,7 @@
 import React,{useEffect,useState}from"react";import api from"../api/axios.js";
 export default function Assignments(){
  const[items,setItems]=useState([]),[form,setForm]=useState({title:"",module:"",dueDate:"",notes:"",status:"todo"}),[q,setQ]=useState(""),[statusFilter,setStatusFilter]=useState("all"),[error,setError]=useState(""),[busy,setBusy]=useState(false);
- const load=()=>api.get("/assignments").then(r=>setItems(r.data)).catch(()=>setError("Couldn't load assignments."));
+ const load=()=>api.get("/assignments").then(r=>{setItems(r.data);setError("")}).catch(()=>setError("Couldn't load assignments."));
  useEffect(()=>{load()},[]);
  const filtered=items.filter(a=>(a.title+" "+a.module).toLowerCase().includes(q.toLowerCase())&&(statusFilter==="all"||a.status===statusFilter));
  const create=async e=>{e.preventDefault();setBusy(true);setError("");try{await api.post("/assignments",form);setForm({title:"",module:"",dueDate:"",notes:"",status:"todo"});await load()}catch(x){setError(x.response?.data?.message||"Could not add assignment.")}finally{setBusy(false)}};

@@ -1,6 +1,6 @@
 import React,{useEffect,useState}from"react";import api from"../api/axios.js";import{AuthContext}from"../context/AuthContext.jsx";
 export default function Events(){const{user}=React.useContext(AuthContext),[events,setEvents]=useState([]),[form,setForm]=useState({title:"",description:"",date:"",location:""}),[q,setQ]=useState(""),[showForm,setShowForm]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
-const load=()=>api.get("/events").then(r=>setEvents(r.data)).catch(()=>setError("Couldn't load events. Please try again."));useEffect(()=>{load()},[]);
+const load=()=>api.get("/events").then(r=>{setEvents(r.data);setError("")}).catch(()=>setError("Couldn't load events. Please try again."));useEffect(()=>{load()},[]);
 const attending=e=>(e.attendees||[]).some(a=>(typeof a==="string"?a:a._id)===user?._id);
 const filtered=events.filter(e=>(e.title+" "+e.location+" "+e.description).toLowerCase().includes(q.toLowerCase()));
 const create=async e=>{e.preventDefault();setBusy(true);setError("");try{await api.post("/events",form);setForm({title:"",description:"",date:"",location:""});setShowForm(false);await load()}catch(x){setError(x.response?.data?.message||"Could not create event.")}finally{setBusy(false)}};

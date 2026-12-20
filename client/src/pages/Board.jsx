@@ -5,7 +5,7 @@ import Avatar from"../components/Avatar.jsx";
 export default function Board(){
  const{user}=React.useContext(AuthContext);
  const[posts,setPosts]=useState([]),[form,setForm]=useState({title:"",body:"",tags:""}),[reply,setReply]=useState({}),[q,setQ]=useState(""),[showForm,setShowForm]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false);
- const load=()=>api.get("/posts").then(r=>setPosts(r.data)).catch(()=>setError("Couldn't load discussions."));
+ const load=()=>api.get("/posts").then(r=>{setPosts(r.data);setError("")}).catch(()=>setError("Couldn't load discussions."));
  useEffect(()=>{load()},[]);
  const filtered=posts.filter(p=>(p.title+p.body+(p.tags||[]).join(" ")).toLowerCase().includes(q.toLowerCase()));
  const create=async e=>{e.preventDefault();setBusy(true);setError("");try{await api.post("/posts",{title:form.title,body:form.body,tags:form.tags.split(",").map(t=>t.trim()).filter(Boolean)});setForm({title:"",body:"",tags:""});setShowForm(false);await load()}catch(x){setError(x.response?.data?.message||"Could not publish your post.")}finally{setBusy(false)}};

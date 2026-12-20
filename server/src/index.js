@@ -16,6 +16,7 @@ import User from "./models/User.js";
 import StudyGroup from "./models/StudyGroup.js";
 import crypto from "node:crypto";
 import { protect } from "./middleware/auth.js";
+import { asyncHandler } from "./middleware/asyncHandler.js";
 
 dotenv.config();
 connectDB();
@@ -38,7 +39,7 @@ app.use("/api/posts", postRoutes);
 app.use("/api/resources", resourceRoutes);
 
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
-app.get("/api/meetings/ice", protect, async (req, res) => {
+app.get("/api/meetings/ice", protect, asyncHandler(async (req, res) => {
   const iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
   let turnAvailable = false;
   if (process.env.TURN_KEY_ID && process.env.TURN_KEY_API_TOKEN) {
@@ -67,6 +68,13 @@ app.get("/api/meetings/ice", protect, async (req, res) => {
     iceServers.push({ urls: process.env.TURN_URL.split(",").map(url => url.trim()), username, credential });
   }
   res.json({ iceServers, turnAvailable });
+}));
+
+app.use((error, _req, res, _next) => {
+  console.error("Request failed:", error);
+  const status = error.name === "ValidationError" || error.name === "CastError" || error.code === 11000 ? 400 : 500;
+  const message = status === 400 ? (error.code === 11000 ? "That value is already in use." : error.message) : "The server could not complete the request.";
+  res.status(status).json({ message });
 });
 
 const PORT = Number(process.env.PORT) || 5000;
