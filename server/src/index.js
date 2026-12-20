@@ -47,6 +47,7 @@ app.get("/api/meetings/ice", protect, async (req, res) => {
         method: "POST",
         headers: { Authorization: `Bearer ${process.env.TURN_KEY_API_TOKEN}`, "Content-Type": "application/json" },
         body: JSON.stringify({ ttl: 86400 }),
+        signal: AbortSignal.timeout(7000),
       });
       if (!response.ok) throw new Error(`Cloudflare TURN credential request failed (${response.status}).`);
       const credentials = await response.json();
@@ -56,7 +57,8 @@ app.get("/api/meetings/ice", protect, async (req, res) => {
         console.info("Cloudflare TURN credentials issued for meeting.");
       }
     } catch (error) {
-      console.error("Cloudflare TURN credentials unavailable:", error.message);
+      const reason = error.name === "TimeoutError" || error.name === "AbortError" ? "request timed out after 7 seconds" : error.message;
+      console.error("Cloudflare TURN credentials unavailable:", reason);
     }
   } else console.warn("TURN key is not configured; meetings are using STUN only.");
   if (process.env.TURN_URL && process.env.TURN_SHARED_SECRET) {
