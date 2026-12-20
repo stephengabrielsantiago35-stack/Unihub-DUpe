@@ -60,7 +60,10 @@ export default function Meeting() {
       if (!stream.getTracks().some(track => track.id === event.track.id)) stream.addTrack(event.track);
       return { ...current, [remoteId]: stream };
     });
-    const updatePeerState = () => setPeerStates(current => ({ ...current, [remoteId]: `${pc.connectionState} · ICE ${pc.iceConnectionState}` }));
+    const updatePeerState = () => {
+      setPeerStates(current => ({ ...current, [remoteId]: `${pc.connectionState} · ICE ${pc.iceConnectionState}` }));
+      socket.current?.emit("meeting:rtc-state", { remoteId, iceState: pc.iceConnectionState, connectionState: pc.connectionState });
+    };
     pc.onconnectionstatechange = updatePeerState;
     pc.oniceconnectionstatechange = () => {
       updatePeerState();
@@ -80,6 +83,9 @@ export default function Meeting() {
     };
     pc.onicecandidateerror = event => {
       console.warn("Meeting ICE server error", { url: event.url, code: event.errorCode, text: event.errorText });
+      let host = "unknown";
+      try { host = new URL(event.url).hostname || host; } catch {}
+      socket.current?.emit("meeting:ice-error", { host, code: event.errorCode });
     };
     updatePeerState();
     peers.current.set(remoteId, pc); return pc;
