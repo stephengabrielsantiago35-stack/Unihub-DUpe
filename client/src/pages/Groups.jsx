@@ -91,7 +91,7 @@ export default function Groups() {
   };
 
   return <>
-    <div className="page-header"><div><div className="eyebrow">Find your study circle</div><h1>Study Groups</h1><p className="subtitle">Discover classmates, plan study sessions, and meet face to face.</p></div><button className="btn" onClick={() => setShowForm(value => !value)}>＋ Create group</button></div>
+    <div className="page-header groups-page-header"><div><div className="eyebrow">Find your study circle</div><h1>Study Groups</h1><p className="subtitle">Discover classmates, plan study sessions, and meet face to face.</p></div><button className="btn" onClick={() => setShowForm(value => !value)}>＋ Create group</button></div>
     {error && <p className="error-text" role="alert">{error}</p>}
     {showForm && <section className="card"><div className="panel-heading"><h2>Create a study group</h2><button className="icon-button" onClick={() => setShowForm(false)}>×</button></div><form onSubmit={create} className="form-grid">
       <label>Group name<input className="input" required maxLength="80" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. Computer Science Study Circle"/></label>
