@@ -38,8 +38,22 @@ app.use("/api/posts", postRoutes);
 app.use("/api/resources", resourceRoutes);
 
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
-app.get("/api/meetings/ice", protect, (req, res) => {
+app.get("/api/meetings/ice", protect, async (req, res) => {
   const iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
+  if (process.env.TURN_KEY_ID && process.env.TURN_KEY_API_TOKEN) {
+    try {
+      const response = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${process.env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${process.env.TURN_KEY_API_TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ttl: 86400 }),
+      });
+      if (!response.ok) throw new Error(`Cloudflare TURN credential request failed (${response.status}).`);
+      const credentials = await response.json();
+      if (Array.isArray(credentials.iceServers) && credentials.iceServers.length) iceServers.push(...credentials.iceServers);
+    } catch (error) {
+      console.error("Cloudflare TURN credentials unavailable:", error.message);
+    }
+  }
   if (process.env.TURN_URL && process.env.TURN_SHARED_SECRET) {
     const username = `${Math.floor(Date.now() / 1000) + 43200}:${req.user.id}`;
     const credential = crypto.createHmac("sha1", process.env.TURN_SHARED_SECRET).update(username).digest("base64");
@@ -129,3 +143,4 @@ const activateScheduledSessions = async () => {
 setInterval(activateScheduledSessions, 10_000);
 activateScheduledSessions();
 server.listen(PORT, "0.0.0.0", () => console.log(`Server running on port ${PORT}`));
+
