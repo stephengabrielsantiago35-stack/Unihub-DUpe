@@ -99,7 +99,8 @@ export default function Meeting() {
       client.on("participants", list => setPeople(old => { const self = old.find(x => x.userId === user._id); return self ? [self, ...list.filter(p => p.userId !== user._id)] : list; }));
       client.on("participant:media", state => setPeople(old => old.map(person => person.userId === state.userId ? { ...person, muted: state.muted, cameraOff: state.cameraOff } : person)));
       client.on("participant-left", ({ userId }) => { peers.current.get(userId)?.close(); peers.current.delete(userId); setPeerStates(old => { const next = { ...old }; delete next[userId]; return next; }); setPeople(old => old.filter(p => p.userId !== userId)); setRemoteStreams(old => { const next = { ...old }; delete next[userId]; return next; }); });
-      client.on("webrtc:signal", async ({ from, signal }) => {
+      client.on("webrtc:signal", async ({ from, to, signal }) => {
+        if (to !== user._id || from === user._id) return;
         try {
           const pc = createPeer(from);
           if (signal.description) {
