@@ -4,11 +4,64 @@ export const listGroups = async (_req, res) => {
   res.json(groups);
 };
 export const createGroup = async (req, res) => {
-  const { name, subject, description = "" } = req.body;
+  const { name, subject, course = "", description = "", university = "" } = req.body;
   if (!name?.trim() || !subject?.trim()) return res.status(400).json({ message: "Group name and subject are required." });
-  const g = await StudyGroup.create({ name: name.trim(), subject: subject.trim(), description, owner: req.user.id, members: [req.user.id] });
+  const g = await StudyGroup.create({ name: name.trim(), subject: subject.trim(), course: course.trim(), description, university: university.trim(), owner: req.user.id, members: [req.user.id] });
   res.status(201).json(await g.populate("owner members", "name"));
 };
+
+export const startMeeting = async (req, res) => {
+  const g = await StudyGroup.findById(req.params.id);
+  if (!g) return res.status(404).json({ message: "Group not found." });
+  if (g.owner.toString() !== req.user.id) return res.status(403).json({ message: "Only the group owner can start a meeting." });
+  if (!g.meeting?.active) g.meeting = { id: crypto.randomUUID(), active: true, host: req.user.id, startedAt: new Date() };
+  await g.save();
+  res.status(201).json({ meetingId: g.meeting.id, group: g.name });
+};
+
+export const getMeeting = async (req, res) => {
+  const g = await StudyGroup.findOne({ "meeting.id": req.params.meetingId, "meeting.active": true }).populate("members", "name avatarUrl").populate("owner", "name");
+  if (!g) return res.status(404).json({ message: "This meeting has ended or does not exist." });
+  if (!g.members.some(m => m._id.toString() === req.user.id)) return res.status(403).json({ message: "Join this study group before entering its meeting." });
+  res.json({ meetingId: g.meeting.id, groupId: g._id, groupName: g.name, hostId: g.meeting.host.toString(), members: g.members });
+};
+
+export const endMeeting = async (req, res) => {
+  const g = await StudyGroup.findOne({ "meeting.id": req.params.meetingId, "meeting.active": true });
+  if (!g) return res.status(404).json({ message: "Meeting not found." });
+  if (g.meeting.host.toString() !== req.user.id) return res.status(403).json({ message: "Only the meeting host can end it." });
+  g.meeting.active = false;
+  const session = g.sessions.find(item => item.meetingId === g.meeting.id && item.status === "live");
+  if (session) session.status = "completed";
+  await g.save();
+  req.app.get("io").to(g.meeting.id).emit("meeting-ended");
+  res.json({ ok: true });
+};
+
+export const scheduleSession = async (req, res) => {
+  const { title, startsAt } = req.body;
+  if (!title?.trim() || !startsAt || Number.isNaN(new Date(startsAt).getTime()) || new Date(startsAt) <= new Date()) return res.status(400).json({ message: "Add a session title and a future date and time." });
+  const g = await StudyGroup.findById(req.params.id);
+  if (!g) return res.status(404).json({ message: "Group not found." });
+  if (!g.members.some(m => m.toString() === req.user.id)) return res.status(403).json({ message: "Join the group to schedule a session." });
+  g.sessions.push({ title: title.trim(), startsAt: new Date(startsAt), createdBy: req.user.id });
+  await g.save();
+  res.status(201).json(g.sessions.at(-1));
+};
+
+export const removeScheduledSession = async (req, res) => {
+  const g = await StudyGroup.findById(req.params.id);
+  if (!g) return res.status(404).json({ message: "Group not found." });
+  if (g.owner.toString() !== req.user.id) return res.status(403).json({ message: "Only the group organizer can remove a planned session." });
+  const session = g.sessions.id(req.params.sessionId);
+  if (!session) return res.status(404).json({ message: "Session not found." });
+  if (session.status && session.status !== "scheduled") return res.status(409).json({ message: "Only a planned session can be removed." });
+  session.deleteOne();
+  await g.save();
+  res.json({ ok: true });
+};
+
+import crypto from "node:crypto";
 export const joinGroup = async (req, res) => {
   const g = await StudyGroup.findById(req.params.id);
   if (!g) return res.status(404).json({ message: "Group not found." });
@@ -19,6 +72,7 @@ export const joinGroup = async (req, res) => {
 export const leaveGroup = async (req, res) => {
   const g = await StudyGroup.findById(req.params.id);
   if (!g) return res.status(404).json({ message: "Group not found." });
+  if (g.owner.toString() === req.user.id) return res.status(400).json({ message: "The group owner cannot leave the group." });
   g.members = g.members.filter(m => m.toString() !== req.user.id);
   await g.save();
   res.json(g);

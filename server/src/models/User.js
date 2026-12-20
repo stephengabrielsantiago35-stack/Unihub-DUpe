@@ -7,6 +7,7 @@ const userSchema = new mongoose.Schema({
   password: { type: String, required: true },
   university: { type: String, default: "" },
   course: { type: String, default: "" },
+  avatarUrl: { type: String,default: ""},
   createdAt: { type: Date, default: Date.now },
 });
 

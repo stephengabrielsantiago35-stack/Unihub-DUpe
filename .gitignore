@@ -5,6 +5,8 @@ node_modules/
 # env
 .env
 server/.env
+.dev.vars
+.dev.vars.*
 
 # build
 client/dist/

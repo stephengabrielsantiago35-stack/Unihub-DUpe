@@ -9,12 +9,23 @@ import eventRoutes from "./routes/eventRoutes.js";
 import assignmentRoutes from "./routes/assignmentRoutes.js";
 import postRoutes from "./routes/postRoutes.js";
 import resourceRoutes from "./routes/resourceRoutes.js";
+import http from "node:http";
+import { Server } from "socket.io";
+import jwt from "jsonwebtoken";
+import User from "./models/User.js";
+import StudyGroup from "./models/StudyGroup.js";
+import crypto from "node:crypto";
+import { protect } from "./middleware/auth.js";
 
 dotenv.config();
 connectDB();
 
 const app = express();
-app.use(cors({ origin: process.env.CLIENT_URL, credentials: true }));
+const server = http.createServer(app);
+const clientOrigins = (process.env.CLIENT_URL || "http://localhost:5173").split(",").map(origin => origin.trim()).filter(Boolean);
+const io = new Server(server, { cors: { origin: clientOrigins, credentials: true } });
+app.set("io", io);
+app.use(cors({ origin: clientOrigins, credentials: true }));
 app.use(express.json());
 app.use(morgan("dev"));
 
@@ -26,6 +37,94 @@ app.use("/api/posts", postRoutes);
 app.use("/api/resources", resourceRoutes);
 
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
+app.get("/api/meetings/ice", protect, (req, res) => {
+  const iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
+  if (process.env.TURN_URL && process.env.TURN_SHARED_SECRET) {
+    const username = `${Math.floor(Date.now() / 1000) + 43200}:${req.user.id}`;
+    const credential = crypto.createHmac("sha1", process.env.TURN_SHARED_SECRET).update(username).digest("base64");
+    iceServers.push({ urls: process.env.TURN_URL.split(",").map(url => url.trim()), username, credential });
+  }
+  res.json({ iceServers });
+});
 
-const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+const PORT = Number(process.env.PORT) || 5000;
+io.use(async (socket, next) => {
+  try {
+    const payload = jwt.verify(socket.handshake.auth?.token || "", process.env.JWT_SECRET);
+    const user = await User.findById(payload.id).select("name avatarUrl");
+    if (!user) return next(new Error("Account not found."));
+    socket.user = { id: user._id.toString(), name: user.name, avatarUrl: user.avatarUrl || "" };
+    socket.join(`user:${socket.user.id}`);
+    next();
+  } catch { next(new Error("Please sign in again.")); }
+});
+
+const participants = new Map();
+io.on("connection", socket => {
+  socket.on("meeting:join", async ({ meetingId }, reply = () => {}) => {
+    try {
+      const group = await StudyGroup.findOne({ "meeting.id": meetingId, "meeting.active": true }).populate("members", "name avatarUrl");
+      if (!group) return reply({ error: "This meeting has ended or does not exist." });
+      if (!group.members.some(member => member._id.toString() === socket.user.id)) return reply({ error: "Join this study group before entering its meeting." });
+      const room = meetingId;
+      const current = participants.get(room) || new Map();
+      if (current.size >= 8 && !current.has(socket.user.id)) return reply({ error: "This study room has reached its 8 participant limit." });
+      const existing = [...current.values()].filter(person => person.userId !== socket.user.id);
+      socket.join(room);
+      current.set(socket.user.id, { userId: socket.user.id, socketId: socket.id, name: socket.user.name, avatarUrl: socket.user.avatarUrl, host: group.meeting.host.toString() === socket.user.id });
+      participants.set(room, current);
+      socket.data.meetingId = room;
+      socket.data.groupId = group._id.toString();
+      reply({ participants: existing, self: socket.user, hostId: group.meeting.host.toString() });
+      socket.to(room).emit("participant-joined", { ...socket.user, host: group.meeting.host.toString() === socket.user.id });
+      io.to(room).emit("participants", [...current.values()]);
+    } catch { reply({ error: "Could not join this meeting." }); }
+  });
+  socket.on("webrtc:signal", ({ to, signal }) => { const target = [...(participants.get(socket.data.meetingId)?.values() || [])].find(person => person.userId === to); if (target && signal) io.to(target.socketId).emit("webrtc:signal", { from: socket.user.id, signal }); });
+  socket.on("meeting:chat", ({ message }) => { const text = String(message || "").trim().slice(0, 2000); if (text && socket.data.meetingId) io.to(socket.data.meetingId).emit("meeting:chat", { id: crypto.randomUUID(), senderId: socket.user.id, senderName: socket.user.name, message: text, sentAt: new Date().toISOString() }); });
+  socket.on("participant:media", state => { if (socket.data.meetingId) socket.to(socket.data.meetingId).emit("participant:media", { userId: socket.user.id, muted: !state?.audio, cameraOff: !state?.video }); });
+  socket.on("meeting:remove", async ({ userId }) => { const room = socket.data.meetingId; const group = await StudyGroup.findById(socket.data.groupId); if (!room || !group || group.meeting.host.toString() !== socket.user.id) return; const target = [...(participants.get(room)?.values() || [])].find(person => person.userId === userId); if (target) io.to(target.socketId).emit("meeting:removed"); });
+  socket.on("meeting:leave", () => leaveSocket(socket));
+  socket.on("disconnect", () => leaveSocket(socket));
+});
+function leaveSocket(socket) {
+  const room = socket.data.meetingId;
+  const current = participants.get(room);
+  if (!room || !current) return;
+  if (current.get(socket.user.id)?.socketId !== socket.id) return;
+  current.delete(socket.user.id);
+  socket.to(room).emit("participant-left", { userId: socket.user.id });
+  io.to(room).emit("participants", [...current.values()]);
+  if (!current.size) participants.delete(room);
+  socket.data.meetingId = null;
+}
+
+let processingSessions = false;
+const activateScheduledSessions = async () => {
+  if (processingSessions) return;
+  processingSessions = true;
+  try {
+    const now = new Date();
+    const staleBefore = new Date(now.getTime() - 30 * 60 * 1000);
+    const groups = await StudyGroup.find({ "meeting.active": { $ne: true }, sessions: { $elemMatch: { status: { $in: ["scheduled", null] }, startsAt: { $lte: now } } } });
+    for (const group of groups) {
+      const due = group.sessions.filter(session => (!session.status || session.status === "scheduled") && session.startsAt <= now).sort((a, b) => a.startsAt - b.startsAt);
+      const session = due.find(item => item.startsAt >= staleBefore);
+      if (!session) {
+        due.forEach(item => { item.status = "missed"; });
+        await group.save();
+        continue;
+      }
+      due.filter(item => item !== session).forEach(item => { item.status = "missed"; });
+      session.status = "live";
+      session.meetingId = crypto.randomUUID();
+      group.meeting = { id: session.meetingId, active: true, host: group.owner, startedAt: now };
+      await group.save();
+      for (const memberId of group.members) io.to(`user:${memberId}`).emit("scheduled-session-live", { groupId: group._id.toString(), groupName: group.name, title: session.title, meetingId: session.meetingId });
+    }
+  } catch (error) { console.error("Scheduled session activation failed:", error.message); }
+  finally { processingSessions = false; }
+};
+setInterval(activateScheduledSessions, 10_000);
+activateScheduledSessions();
+server.listen(PORT, "0.0.0.0", () => console.log(`Server running on port ${PORT}`));

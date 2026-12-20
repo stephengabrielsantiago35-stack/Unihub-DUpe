@@ -1,5 +1,5 @@
 import Post from "../models/Post.js";
-export const listPosts = async (_req, res) => res.json(await Post.find().populate("author", "name").populate("replies.author", "name").sort("-createdAt"));
+export const listPosts = async (_req, res) => res.json(await Post.find().populate("author", "name avatarUrl").populate("replies.author", "name").sort("-createdAt"));
 export const createPost = async (req, res) => {
   const { title, body, tags = [] } = req.body;
   if (!title?.trim() || !body?.trim()) return res.status(400).json({ message: "A title and message are required." });
