@@ -77,7 +77,8 @@ export default function Meeting() {
       if (audioResult?.status === "fulfilled") audioResult.value.getVideoTracks().forEach(track => track.stop());
       if (videoResult?.status === "fulfilled") videoResult.value.getAudioTracks().forEach(track => track.stop());
       if (!active) { localStream.current?.getTracks().forEach(t => t.stop()); return; }
-      const socketUrl = import.meta.env.VITE_SOCKET_URL || (api.defaults.baseURL.startsWith("http") ? api.defaults.baseURL.replace(/\\/api\\/?$/, "") : window.location.origin);\n      const client = io(socketUrl, { auth: { token: localStorage.getItem("token") }, reconnection: true, reconnectionAttempts: 8 }); socket.current = client;
+      const socketUrl = import.meta.env.VITE_SOCKET_URL || (api.defaults.baseURL.startsWith("http") ? api.defaults.baseURL.replace(/\/api\/?$/, "") : window.location.origin);
+      const client = io(socketUrl, { auth: { token: localStorage.getItem("token") }, reconnection: true, reconnectionAttempts: 8 }); socket.current = client;
       client.on("connect", () => { client.emit("meeting:join", { meetingId }, response => { if (response.error) { setError(response.error); return; } setPeople([response.self, ...response.participants]); setConnected(true); client.emit("participant:media", { audio: !!localStream.current?.getAudioTracks().length, video: !!localStream.current?.getVideoTracks().length }); }); });
       client.on("connect_error", e => setError(e.message || "Meeting connection failed."));
       client.on("participant-joined", p => { setPeople(old => old.some(x => x.userId === p.userId) ? old : [...old, p]); if (p.userId !== user._id) offer(p.userId); });
