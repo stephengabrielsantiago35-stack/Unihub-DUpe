@@ -5,7 +5,7 @@ import api from "../api/axios.js";
 import { AuthContext } from "../context/AuthContext.jsx";
 import Avatar from "../components/Avatar.jsx";
 
-function VideoTile({ person, stream, self, muted, sharing }) {
+function VideoTile({ person, stream, self, muted, sharing, connectionState }) {
   const video = useRef(null);
   const [speaking, setSpeaking] = useState(false);
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
@@ -25,12 +25,12 @@ function VideoTile({ person, stream, self, muted, sharing }) {
     const samples = new Uint8Array(analyser.fftSize); const timer = setInterval(() => { analyser.getByteTimeDomainData(samples); let total = 0; for (const value of samples) total += (value - 128) ** 2; setSpeaking(Math.sqrt(total / samples.length) > 5); }, 160);
     return () => { clearInterval(timer); source.disconnect(); context.close(); setSpeaking(false); };
   }, [stream, person.muted]);
-  return <article className={`meeting-tile${speaking ? " speaking" : ""}${sharing ? " screen-tile" : ""}`}><video ref={video} autoPlay playsInline muted={self || muted} className={person.cameraOff ? "hidden-video" : ""}/>{(!stream || person.cameraOff) && <div className={`meeting-avatar${speaking ? " speaking" : ""}`}><Avatar user={person} className="avatar meeting-face"/></div>}{playbackBlocked && <button className="enable-audio" onClick={() => { const player = video.current; if (player) { player.muted = false; player.play().then(() => setPlaybackBlocked(false)).catch(() => {}); } }}>Enable audio</button>}<div className="tile-name">{person.name}{person.host ? " Â· Host" : ""}{self ? " (you)" : ""}</div>{person.muted && <span className="tile-status">Mic off</span>}</article>;
+  return <article className={`meeting-tile${speaking ? " speaking" : ""}${sharing ? " screen-tile" : ""}`}><video ref={video} autoPlay playsInline muted={self || muted} className={person.cameraOff ? "hidden-video" : ""}/>{(!stream || person.cameraOff) && <div className={`meeting-avatar${speaking ? " speaking" : ""}`}><Avatar user={person} className="avatar meeting-face"/></div>}{playbackBlocked && <button className="enable-audio" onClick={() => { const player = video.current; if (player) { player.muted = false; player.play().then(() => setPlaybackBlocked(false)).catch(() => {}); } }}>Enable audio</button>}<div className="tile-name">{person.name}{person.host ? " Â· Host" : ""}{self ? " (you)" : ""}</div>{person.muted && <span className="tile-status">Mic off</span>}{!self && connectionState && connectionState !== "connected" && <span className="tile-status">Media {connectionState}</span>}</article>;
 }
 
 export default function Meeting() {
   const { meetingId } = useParams(); const { user } = useContext(AuthContext); const navigate = useNavigate();
-  const [meeting, setMeeting] = useState(null), [people, setPeople] = useState([]), [remoteStreams, setRemoteStreams] = useState({});
+  const [meeting, setMeeting] = useState(null), [people, setPeople] = useState([]), [remoteStreams, setRemoteStreams] = useState({}), [peerStates, setPeerStates] = useState({});
   const [mic, setMic] = useState(true), [camera, setCamera] = useState(true), [panel, setPanel] = useState(""), [tab, setTab] = useState("chat");
   const [messages, setMessages] = useState([]), [draft, setDraft] = useState(""), [error, setError] = useState(""), [connected, setConnected] = useState(false), [screen, setScreen] = useState(false);
   const socket = useRef(null), localStream = useRef(null), peers = useRef(new Map()), pendingIce = useRef(new Map()), screenStream = useRef(null), chatEnd = useRef(null);
@@ -51,7 +51,8 @@ export default function Meeting() {
       sendSignal(remoteId, { candidate: event.candidate });
     };
     pc.ontrack = event => setRemoteStreams(current => ({ ...current, [remoteId]: event.streams[0] }));
-    pc.onconnectionstatechange = () => { if (["failed", "disconnected"].includes(pc.connectionState)) pc.restartIce(); };
+    pc.onconnectionstatechange = () => setPeerStates(current => ({ ...current, [remoteId]: pc.connectionState }));
+    setPeerStates(current => ({ ...current, [remoteId]: pc.connectionState }));
     peers.current.set(remoteId, pc); return pc;
   }, [sendSignal]);
   const sendLocalDescription = useCallback(async (pc, remoteId, type) => {
@@ -97,7 +98,7 @@ export default function Meeting() {
       client.on("participant-joined", p => { setPeople(old => old.some(x => x.userId === p.userId) ? old : [...old, p]); if (p.userId !== user._id) offer(p.userId); });
       client.on("participants", list => setPeople(old => { const self = old.find(x => x.userId === user._id); return self ? [self, ...list.filter(p => p.userId !== user._id)] : list; }));
       client.on("participant:media", state => setPeople(old => old.map(person => person.userId === state.userId ? { ...person, muted: state.muted, cameraOff: state.cameraOff } : person)));
-      client.on("participant-left", ({ userId }) => { peers.current.get(userId)?.close(); peers.current.delete(userId); setPeople(old => old.filter(p => p.userId !== userId)); setRemoteStreams(old => { const next = { ...old }; delete next[userId]; return next; }); });
+      client.on("participant-left", ({ userId }) => { peers.current.get(userId)?.close(); peers.current.delete(userId); setPeerStates(old => { const next = { ...old }; delete next[userId]; return next; }); setPeople(old => old.filter(p => p.userId !== userId)); setRemoteStreams(old => { const next = { ...old }; delete next[userId]; return next; }); });
       client.on("webrtc:signal", async ({ from, signal }) => {
         try {
           const pc = createPeer(from);
@@ -134,7 +135,7 @@ export default function Meeting() {
     {error && <div className="meeting-alert" role="alert"><span>{error}</span><button onClick={() => setError("")}>Ã—</button></div>}
     <section className={`meeting-stage${panel ? " with-panel" : ""}`}><div className={`meeting-grid count-${Math.max(1, Math.min(people.length, 8))}`}>
       <VideoTile person={self} stream={screen ? screenStream.current : localStream.current} self muted sharing={screen}/>
-      {people.filter(p => p.userId !== user._id).map(person => <VideoTile key={person.userId} person={person} stream={remoteStreams[person.userId]} muted={false}/>)}
+      {people.filter(p => p.userId !== user._id).map(person => <VideoTile key={person.userId} person={person} stream={remoteStreams[person.userId]} muted={false} connectionState={peerStates[person.userId]}/>)}
       {people.length === 1 && <div className="meeting-wait"><span className="live-dot"/>Youâ€™re in the room. Share the meeting link to invite your group.</div>}
     </div>
     {panel && <aside className="meeting-sidepanel"><div className="panel-heading"><div className="meeting-tabs"><button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}>Chat</button><button className={tab === "people" ? "active" : ""} onClick={() => setTab("people")}>People ({people.length})</button></div><button className="meeting-panel-close" onClick={() => setPanel("")}>Ã—</button></div>
