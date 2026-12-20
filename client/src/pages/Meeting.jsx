@@ -25,7 +25,7 @@ function VideoTile({ person, stream, self, muted, sharing, connectionState }) {
     const samples = new Uint8Array(analyser.fftSize); const timer = setInterval(() => { analyser.getByteTimeDomainData(samples); let total = 0; for (const value of samples) total += (value - 128) ** 2; setSpeaking(Math.sqrt(total / samples.length) > 5); }, 160);
     return () => { clearInterval(timer); source.disconnect(); context.close(); setSpeaking(false); };
   }, [stream, person.muted]);
-  return <article className={`meeting-tile${speaking ? " speaking" : ""}${sharing ? " screen-tile" : ""}`}><video ref={video} autoPlay playsInline muted={self || muted} className={person.cameraOff ? "hidden-video" : ""}/>{(!stream || person.cameraOff) && <div className={`meeting-avatar${speaking ? " speaking" : ""}`}><Avatar user={person} className="avatar meeting-face"/></div>}{playbackBlocked && <button className="enable-audio" onClick={() => { const player = video.current; if (player) { player.muted = false; player.play().then(() => setPlaybackBlocked(false)).catch(() => {}); } }}>Enable audio</button>}<div className="tile-name">{person.name}{person.host ? " Â· Host" : ""}{self ? " (you)" : ""}</div>{person.muted && <span className="tile-status">Mic off</span>}{!self && connectionState && connectionState !== "connected" && <span className="tile-status">Media {connectionState}</span>}</article>;
+  return <article className={`meeting-tile${speaking ? " speaking" : ""}${sharing ? " screen-tile" : ""}`}><video ref={video} autoPlay playsInline muted={self || muted} className={person.cameraOff ? "hidden-video" : ""}/>{(!stream || person.cameraOff) && <div className={`meeting-avatar${speaking ? " speaking" : ""}`}><Avatar user={person} className="avatar meeting-face"/></div>}{playbackBlocked && <button className="enable-audio" onClick={() => { const player = video.current; if (player) { player.muted = false; player.play().then(() => setPlaybackBlocked(false)).catch(() => {}); } }}>Enable audio</button>}<div className="tile-name">{person.name}{person.host ? " · Host" : ""}{self ? " (you)" : ""}</div>{person.muted && <span className="tile-status">Mic off</span>}{!self && connectionState && connectionState !== "connected" && <span className="tile-status">Media {connectionState}</span>}</article>;
 }
 
 export default function Meeting() {
@@ -39,8 +39,9 @@ export default function Meeting() {
   const sendSignal = useCallback((to, signal) => socket.current?.emit("webrtc:signal", { meetingId, to, signal }), [meetingId]);
   const createPeer = useCallback((remoteId) => {
     if (peers.current.has(remoteId)) return peers.current.get(remoteId);
-    const hasTurnRelay = iceServers.current.some(server => server.username && server.credential);
-    const pc = new RTCPeerConnection({ iceServers: iceServers.current, iceTransportPolicy: hasTurnRelay ? "relay" : "all" });
+    // Let ICE choose among direct and TURN routes. A temporary TURN outage
+    // should not prevent a usable direct route from connecting.
+    const pc = new RTCPeerConnection({ iceServers: iceServers.current, iceTransportPolicy: "all" });
     const localTracks = localStream.current?.getTracks() || [];
     for (const track of localTracks) pc.addTrack(track, localStream.current);
     for (const kind of ["audio", "video"]) if (!localTracks.some(track => track.kind === kind)) pc.addTransceiver(kind, { direction: "recvonly" });
@@ -52,16 +53,31 @@ export default function Meeting() {
       sendSignal(remoteId, { candidate: event.candidate });
     };
     pc.ontrack = event => setRemoteStreams(current => ({ ...current, [remoteId]: event.streams[0] }));
-    const updatePeerState = () => setPeerStates(current => ({ ...current, [remoteId]: `${pc.connectionState} Â· ICE ${pc.iceConnectionState}` }));
+    const updatePeerState = () => setPeerStates(current => ({ ...current, [remoteId]: `${pc.connectionState} · ICE ${pc.iceConnectionState}` }));
     pc.onconnectionstatechange = updatePeerState;
-    pc.oniceconnectionstatechange = updatePeerState;
+    pc.oniceconnectionstatechange = () => {
+      updatePeerState();
+      if (pc.iceConnectionState !== "failed" || user._id.localeCompare(remoteId) >= 0 || pc._restartInProgress) return;
+      pc._restartInProgress = true;
+      void (async () => {
+        try {
+          if (pc.signalingState !== "stable") return;
+          pc.restartIce();
+          const description = await pc.createOffer({ iceRestart: true });
+          await pc.setLocalDescription(description);
+          sendSignal(remoteId, { description: pc.localDescription });
+        } catch (error) {
+          console.error("ICE restart failed", { name: error?.name, message: error?.message });
+        } finally { pc._restartInProgress = false; }
+      })();
+    };
     pc.onicecandidateerror = event => {
       console.warn("Meeting ICE server error", { url: event.url, code: event.errorCode, text: event.errorText });
       setPeerStates(current => ({ ...current, [remoteId]: `ICE server error ${event.errorCode}` }));
     };
     updatePeerState();
     peers.current.set(remoteId, pc); return pc;
-  }, [sendSignal]);
+  }, [sendSignal, user._id]);
   const sendLocalDescription = useCallback(async (pc, remoteId, type) => {
     const description = type === "answer" ? await pc.createAnswer() : await pc.createOffer();
     await pc.setLocalDescription(description);
@@ -120,7 +136,20 @@ export default function Meeting() {
         const processing = previous.catch(() => {}).then(async () => { try {
           const pc = createPeer(from);
           if (signal.description) {
+            const descriptionKey = `${signal.description.type}:${signal.description.sdp}`;
+            if (pc._lastRemoteDescription === descriptionKey) return;
+            if (signal.description.type === "answer" && pc.signalingState !== "have-local-offer") {
+              console.warn("Ignored a late duplicate meeting answer.");
+              return;
+            }
+            if (signal.description.type === "offer" && pc.signalingState === "have-local-offer") {
+              // Only the higher ordered participant is polite during an offer collision.
+              if (user._id.localeCompare(from) < 0) return;
+              await pc.setLocalDescription({ type: "rollback" });
+            }
+            if (signal.description.type === "offer" && pc.signalingState !== "stable") return;
             await pc.setRemoteDescription(signal.description);
+            pc._lastRemoteDescription = descriptionKey;
             const candidates = pendingIce.current.get(from) || [];
             pendingIce.current.delete(from);
             for (const candidate of candidates) {
@@ -155,20 +184,19 @@ export default function Meeting() {
   const sendChat = e => { e.preventDefault(); if (draft.trim()) { socket.current?.emit("meeting:chat", { message: draft.trim() }); setDraft(""); } };
   const copyLink = () => navigator.clipboard?.writeText(window.location.href).then(() => setError("Meeting link copied to clipboard.")).catch(() => setError("Copy this link from your browser address bar."));
 
-  if (!meeting && !error) return <div className="meeting-loading">Connecting to your meetingâ€¦</div>;
+  if (!meeting && !error) return <div className="meeting-loading">Connecting to your meeting…</div>;
   const self = { userId: user._id, name: user.name, avatarUrl: user.avatarUrl, cameraOff: !camera, muted: !mic, host: meeting?.hostId === user._id };
-  return <main className="meeting-page"><header className="meeting-header"><a className="meeting-brand" href="/groups">UniHub</a><div><strong>{meeting?.groupName || "Study room"}</strong><small>{connected ? "Live meeting" : "Connectingâ€¦"}</small></div><button className="meeting-info-btn" onClick={copyLink}>Meeting details Â· Copy link</button></header>
-    {error && <div className="meeting-alert" role="alert"><span>{error}</span><button onClick={() => setError("")}>Ã—</button></div>}
+  return <main className="meeting-page"><header className="meeting-header"><a className="meeting-brand" href="/groups">UniHub</a><div><strong>{meeting?.groupName || "Study room"}</strong><small>{connected ? "Live meeting" : "Connecting…"}</small></div><button className="meeting-info-btn" onClick={copyLink}>Meeting details · Copy link</button></header>
+    {error && <div className="meeting-alert" role="alert"><span>{error}</span><button onClick={() => setError("")}>×</button></div>}
     <section className={`meeting-stage${panel ? " with-panel" : ""}`}><div className={`meeting-grid count-${Math.max(1, Math.min(people.length, 8))}`}>
       <VideoTile person={self} stream={screen ? screenStream.current : localStream.current} self muted sharing={screen}/>
       {people.filter(p => p.userId !== user._id).map(person => <VideoTile key={person.userId} person={person} stream={remoteStreams[person.userId]} muted={false} connectionState={peerStates[person.userId]}/>)}
-      {people.length === 1 && <div className="meeting-wait"><span className="live-dot"/>Youâ€™re in the room. Share the meeting link to invite your group.</div>}
+      {people.length === 1 && <div className="meeting-wait"><span className="live-dot"/>You’re in the room. Share the meeting link to invite your group.</div>}
     </div>
-    {panel && <aside className="meeting-sidepanel"><div className="panel-heading"><div className="meeting-tabs"><button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}>Chat</button><button className={tab === "people" ? "active" : ""} onClick={() => setTab("people")}>People ({people.length})</button></div><button className="meeting-panel-close" onClick={() => setPanel("")}>Ã—</button></div>
-      {tab === "chat" ? <><div className="meeting-chat">{messages.length ? messages.map(m => <article className="chat-message" key={m.id}><strong>{m.senderName}</strong><time>{new Date(m.sentAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time><p>{m.message}</p></article>) : <div className="meeting-empty">Messages sent here are visible to everyone in the room.</div>}<div ref={chatEnd}/></div><form className="meeting-chat-form" onSubmit={sendChat}><input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Send a message" maxLength={2000}/><button disabled={!draft.trim()}>Send</button></form></> : <div className="meeting-people">{people.map(p => <div className="meeting-person" key={p.userId}><Avatar user={p} className="avatar"/><span>{p.name}{p.userId === user._id ? " (you)" : ""}{p.host ? " Â· Host" : ""}</span>{meeting?.hostId === user._id && p.userId !== user._id && <button title={`Remove ${p.name}`} onClick={() => socket.current?.emit("meeting:remove", { userId: p.userId })}>Remove</button>}</div>)}</div>}
+    {panel && <aside className="meeting-sidepanel"><div className="panel-heading"><div className="meeting-tabs"><button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}>Chat</button><button className={tab === "people" ? "active" : ""} onClick={() => setTab("people")}>People ({people.length})</button></div><button className="meeting-panel-close" onClick={() => setPanel("")}>×</button></div>
+      {tab === "chat" ? <><div className="meeting-chat">{messages.length ? messages.map(m => <article className="chat-message" key={m.id}><strong>{m.senderName}</strong><time>{new Date(m.sentAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time><p>{m.message}</p></article>) : <div className="meeting-empty">Messages sent here are visible to everyone in the room.</div>}<div ref={chatEnd}/></div><form className="meeting-chat-form" onSubmit={sendChat}><input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Send a message" maxLength={2000}/><button disabled={!draft.trim()}>Send</button></form></> : <div className="meeting-people">{people.map(p => <div className="meeting-person" key={p.userId}><Avatar user={p} className="avatar"/><span>{p.name}{p.userId === user._id ? " (you)" : ""}{p.host ? " · Host" : ""}</span>{meeting?.hostId === user._id && p.userId !== user._id && <button title={`Remove ${p.name}`} onClick={() => socket.current?.emit("meeting:remove", { userId: p.userId })}>Remove</button>}</div>)}</div>}
     </aside>}
     </section>
-    <footer className="meeting-toolbar"><div className="meeting-clock">{new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div><div className="meeting-actions"><button className={!mic ? "off" : ""} onClick={() => toggleTrack("audio")}><b>{mic ? "âŒ•" : "Ã—"}</b>{mic ? "Mute" : "Unmute"}</button><button className={!camera ? "off" : ""} onClick={() => toggleTrack("video")}><b>{camera ? "â–£" : "Ã—"}</b>{camera ? "Camera off" : "Camera on"}</button><button className={screen ? "active" : ""} onClick={shareScreen}><b>â–¤</b>{screen ? "Stop share" : "Share screen"}</button><button className={panel && tab === "chat" ? "active" : ""} onClick={() => { setTab("chat"); setPanel(panel === "chat" ? "" : "chat"); }}><b>â–±</b>Chat</button><button className={panel && tab === "people" ? "active" : ""} onClick={() => { setTab("people"); setPanel(panel === "people" ? "" : "people"); }}><b>â™™</b>People</button><button onClick={copyLink}><b>â“˜</b>Details</button><button className="meeting-leave" onClick={leave}><b>â†—</b>{self.host ? "End meeting" : "Leave"}</button></div><div className="meeting-clock">{people.length} in room</div></footer>
+    <footer className="meeting-toolbar"><div className="meeting-clock">{new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div><div className="meeting-actions"><button className={!mic ? "off" : ""} onClick={() => toggleTrack("audio")}><b>{mic ? "⌕" : "×"}</b>{mic ? "Mute" : "Unmute"}</button><button className={!camera ? "off" : ""} onClick={() => toggleTrack("video")}><b>{camera ? "▣" : "×"}</b>{camera ? "Camera off" : "Camera on"}</button><button className={screen ? "active" : ""} onClick={shareScreen}><b>▤</b>{screen ? "Stop share" : "Share screen"}</button><button className={panel && tab === "chat" ? "active" : ""} onClick={() => { setTab("chat"); setPanel(panel === "chat" ? "" : "chat"); }}><b>▱</b>Chat</button><button className={panel && tab === "people" ? "active" : ""} onClick={() => { setTab("people"); setPanel(panel === "people" ? "" : "people"); }}><b>♙</b>People</button><button onClick={copyLink}><b>ⓘ</b>Details</button><button className="meeting-leave" onClick={leave}><b>↗</b>{self.host ? "End meeting" : "Leave"}</button></div><div className="meeting-clock">{people.length} in room</div></footer>
   </main>;
 }
-
