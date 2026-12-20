@@ -128,6 +128,20 @@ io.on("connection", socket => {
     io.to(target.socketId).emit("webrtc:signal", { from: socket.user.id, to: recipient, signal });
     console.info(`[meeting] Forwarded WebRTC ${signal.description?.type || (signal.candidate ? "ICE candidate" : "signal")}.`);
   });
+  socket.on("meeting:rtc-state", ({ remoteId, iceState, connectionState }) => {
+    const room = socket.data.meetingId;
+    const current = participants.get(room);
+    if (current?.get(socket.user.id)?.socketId !== socket.id || !current.has(remoteId)) return;
+    const allowed = new Set(["new", "checking", "connected", "completed", "disconnected", "failed", "closed"]);
+    if (!allowed.has(iceState) || !allowed.has(connectionState)) return;
+    console.info(`[meeting] Peer media state: ICE ${iceState}, connection ${connectionState}.`);
+  });
+  socket.on("meeting:remote-track", ({ kind }) => {
+    const room = socket.data.meetingId;
+    const current = participants.get(room);
+    if (current?.get(socket.user.id)?.socketId !== socket.id || !["audio", "video"].includes(kind)) return;
+    console.info(`[meeting] Browser received remote ${kind} track.`);
+  });
   socket.on("meeting:chat", ({ message }) => { const text = String(message || "").trim().slice(0, 2000); if (text && socket.data.meetingId) io.to(socket.data.meetingId).emit("meeting:chat", { id: crypto.randomUUID(), senderId: socket.user.id, senderName: socket.user.name, message: text, sentAt: new Date().toISOString() }); });
   socket.on("participant:media", state => { if (socket.data.meetingId) socket.to(socket.data.meetingId).emit("participant:media", { userId: socket.user.id, muted: !state?.audio, cameraOff: !state?.video }); });
   socket.on("meeting:remove", async ({ userId }) => { const room = socket.data.meetingId; const group = await StudyGroup.findById(socket.data.groupId); if (!room || !group || group.meeting.host.toString() !== socket.user.id) return; const target = [...(participants.get(room)?.values() || [])].find(person => person.userId === userId); if (target) io.to(target.socketId).emit("meeting:removed"); });
