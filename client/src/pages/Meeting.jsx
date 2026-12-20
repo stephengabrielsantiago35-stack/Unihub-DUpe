@@ -36,7 +36,7 @@ export default function Meeting() {
   const socket = useRef(null), localStream = useRef(null), peers = useRef(new Map()), pendingIce = useRef(new Map()), screenStream = useRef(null), chatEnd = useRef(null);
   const iceServers = useRef([{ urls: "stun:stun.l.google.com:19302" }]);
 
-  const sendSignal = useCallback((to, signal) => socket.current?.emit("webrtc:signal", { to, signal }), []);
+  const sendSignal = useCallback((to, signal) => socket.current?.emit("webrtc:signal", { meetingId, to, signal }), [meetingId]);
   const createPeer = useCallback((remoteId) => {
     if (peers.current.has(remoteId)) return peers.current.get(remoteId);
     const pc = new RTCPeerConnection({ iceServers: iceServers.current });
