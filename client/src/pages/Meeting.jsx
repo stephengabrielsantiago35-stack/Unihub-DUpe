@@ -33,7 +33,7 @@ export default function Meeting() {
   const [meeting, setMeeting] = useState(null), [people, setPeople] = useState([]), [remoteStreams, setRemoteStreams] = useState({}), [peerStates, setPeerStates] = useState({});
   const [mic, setMic] = useState(true), [camera, setCamera] = useState(true), [panel, setPanel] = useState(""), [tab, setTab] = useState("chat");
   const [messages, setMessages] = useState([]), [draft, setDraft] = useState(""), [error, setError] = useState(""), [connected, setConnected] = useState(false), [screen, setScreen] = useState(false);
-  const socket = useRef(null), localStream = useRef(null), peers = useRef(new Map()), pendingIce = useRef(new Map()), screenStream = useRef(null), chatEnd = useRef(null);
+  const socket = useRef(null), localStream = useRef(null), peers = useRef(new Map()), pendingIce = useRef(new Map()), signalQueues = useRef(new Map()), screenStream = useRef(null), chatEnd = useRef(null);
   const iceServers = useRef([{ urls: "stun:stun.l.google.com:19302" }]);
 
   const sendSignal = useCallback((to, signal) => socket.current?.emit("webrtc:signal", { meetingId, to, signal }), [meetingId]);
@@ -63,7 +63,15 @@ export default function Meeting() {
     pc._localDescriptionSignalled = true;
     for (const candidate of pc._pendingLocalCandidates.splice(0)) sendSignal(remoteId, { candidate });
   }, [sendSignal]);
-  const offer = useCallback(async remoteId => { const pc = createPeer(remoteId); await sendLocalDescription(pc, remoteId, "offer"); }, [createPeer, sendLocalDescription]);
+  const offer = useCallback(async remoteId => {
+    // A stable user ID ordering gives exactly one side responsibility for offers.
+    if (user._id.localeCompare(remoteId) >= 0) return;
+    const pc = createPeer(remoteId);
+    if (pc.signalingState !== "stable" || pc._offerSent) return;
+    pc._offerSent = true;
+    try { await sendLocalDescription(pc, remoteId, "offer"); }
+    catch (error) { pc._offerSent = false; throw error; }
+  }, [createPeer, sendLocalDescription, user._id]);
 
   useEffect(() => {
     let alive = true;
@@ -94,27 +102,37 @@ export default function Meeting() {
       if (!active) { localStream.current?.getTracks().forEach(t => t.stop()); return; }
       const socketUrl = import.meta.env.VITE_SOCKET_URL || (api.defaults.baseURL.startsWith("http") ? api.defaults.baseURL.replace(/\/api\/?$/, "") : window.location.origin);
       const client = io(socketUrl, { auth: { token: localStorage.getItem("token") }, reconnection: true, reconnectionAttempts: 8 }); socket.current = client;
-      client.on("connect", () => { client.emit("meeting:join", { meetingId }, response => { if (response.error) { setError(response.error); return; } setPeople([response.self, ...response.participants]); setConnected(true); client.emit("participant:media", { audio: !!localStream.current?.getAudioTracks().length, video: !!localStream.current?.getVideoTracks().length }); }); });
+      client.on("connect", () => { client.emit("meeting:join", { meetingId }, response => { if (response.error) { setError(response.error); return; } setPeople([response.self, ...response.participants]); setConnected(true); client.emit("participant:media", { audio: !!localStream.current?.getAudioTracks().length, video: !!localStream.current?.getVideoTracks().length }); for (const participant of response.participants) offer(participant.userId).catch(error => console.error("Meeting offer failed:", error)); }); });
       client.on("connect_error", e => setError(e.message || "Meeting connection failed."));
       client.on("participant-joined", p => { setPeople(old => old.some(x => x.userId === p.userId) ? old : [...old, p]); if (p.userId !== user._id) offer(p.userId); });
       client.on("participants", list => setPeople(old => { const self = old.find(x => x.userId === user._id); return self ? [self, ...list.filter(p => p.userId !== user._id)] : list; }));
       client.on("participant:media", state => setPeople(old => old.map(person => person.userId === state.userId ? { ...person, muted: state.muted, cameraOff: state.cameraOff } : person)));
       client.on("participant-left", ({ userId }) => { peers.current.get(userId)?.close(); peers.current.delete(userId); setPeerStates(old => { const next = { ...old }; delete next[userId]; return next; }); setPeople(old => old.filter(p => p.userId !== userId)); setRemoteStreams(old => { const next = { ...old }; delete next[userId]; return next; }); });
-      client.on("webrtc:signal", async ({ from, to, signal }) => {
+      client.on("webrtc:signal", ({ from, to, signal }) => {
         if (to !== user._id || from === user._id) return;
-        try {
+        const previous = signalQueues.current.get(from) || Promise.resolve();
+        const processing = previous.catch(() => {}).then(async () => { try {
           const pc = createPeer(from);
           if (signal.description) {
             await pc.setRemoteDescription(signal.description);
             const candidates = pendingIce.current.get(from) || [];
             pendingIce.current.delete(from);
-            for (const candidate of candidates) await pc.addIceCandidate(candidate);
+            for (const candidate of candidates) {
+              try { await pc.addIceCandidate(candidate); }
+              catch (error) { console.warn("A queued ICE candidate was ignored.", error?.name, error?.message); }
+            }
             if (signal.description.type === "offer") await sendLocalDescription(pc, from, "answer");
           } else if (signal.candidate) {
             if (pc.remoteDescription) await pc.addIceCandidate(signal.candidate);
             else pendingIce.current.set(from, [...(pendingIce.current.get(from) || []), signal.candidate]);
           }
-        } catch { setError("A participant connection needs to be re-established."); }
+        } catch (error) {
+          console.error("Meeting signal processing failed", { name: error?.name, message: error?.message, signalType: signal?.description?.type || (signal?.candidate ? "candidate" : "unknown") });
+          if (signal?.description) setError(`Media negotiation failed (${error?.name || "WebRTC error"}). Leave and rejoin the meeting.`);
+          else console.warn("A stale ICE candidate was ignored.", error);
+        } });
+        signalQueues.current.set(from, processing);
+        processing.finally(() => { if (signalQueues.current.get(from) === processing) signalQueues.current.delete(from); });
       });
       client.on("meeting:chat", message => setMessages(old => [...old, message]));
       client.on("meeting:removed", () => { setError("The host removed you from this meeting."); setTimeout(() => navigate("/groups"), 1600); });
