@@ -65,3 +65,13 @@ button:disabled{opacity:.6;cursor:not-allowed;transform:none}
 .divider{height:1px;background:var(--line);margin:22px 0}.success-text{color:#21976c;font-size:12px}.oauth-result{max-width:420px;text-align:center;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:34px;box-shadow:var(--shadow)}.oauth-result .brand-mark{margin:0 auto 18px}.oauth-result h2{margin:0 0 10px;color:var(--ink)}.oauth-result .btn{margin-top:20px}.loading-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:24px;color:var(--ink)}
 .google-mark{font-size:17px;color:#4285f4}.microsoft-mark{font-size:17px;color:#2675d8}
 @media(max-width:720px){.assignment-card{align-items:stretch;flex-direction:column}.assignment-actions{min-width:0}.assignment-actions .input{flex:1}.profile-form{grid-template-columns:1fr}}
+
+.assignment-list{display:grid;gap:12px}
+.assignment-card{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:17px 19px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.assignment-copy{min-width:0}.assignment-copy h3{margin:8px 0 4px;font-size:14px;color:var(--ink)}.assignment-notes{font-size:12px;color:var(--muted);margin:8px 0 0}
+.assignment-actions{display:flex;align-items:center;gap:8px;min-width:200px}.assignment-actions .input{margin:0;min-width:125px}
+.resource-icon{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:#eaf2ff;color:#1769e8;font-size:20px;margin-bottom:12px}
+.resource-card h3{margin-top:7px}.resource-footer{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:17px}
+.divider{height:1px;background:var(--line);margin:22px 0}.success-text{color:#21976c;font-size:12px}.oauth-result{max-width:420px;text-align:center;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:34px;box-shadow:var(--shadow)}.oauth-result .brand-mark{margin:0 auto 18px}.oauth-result h2{margin:0 0 10px;color:var(--ink)}.oauth-result .btn{margin-top:20px}.loading-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:24px;color:var(--ink)}
+.google-mark{font-size:17px;color:#4285f4}.microsoft-mark{font-size:17px;color:#2675d8}
+@media(max-width:720px){.assignment-card{align-items:stretch;flex-direction:column}.assignment-actions{min-width:0}.assignment-actions .input{flex:1}.profile-form{grid-template-columns:1fr}}
