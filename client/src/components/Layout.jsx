@@ -3,7 +3,7 @@ import{NavLink,Outlet,useNavigate}from"react-router-dom";
 import{AuthContext}from"../context/AuthContext.jsx";
 import api from"../api/axios.js";
 import Avatar from"./Avatar.jsx";
-const items=[["/","Dashboard","âŒ‚"],["/groups","Study Groups","â™§"],["/events","Events","â–£"],["/assignments","Assignments","â˜‘"],["/board","Discussion Board","â˜·"],["/resources","Resources","â–¤"],["/profile","Profile","â—‰"]];
+const items=[["/","Dashboard","\u25A6"],["/groups","Study Groups","\u2667"],["/events","Events","\u25C6"],["/assignments","Assignments","\u2611"],["/board","Discussion Board","\u2709"],["/resources","Resources","\u25A3"],["/profile","Profile","\u25CE"]];
 export default function Layout(){
  const{user,logout}=React.useContext(AuthContext),nav=useNavigate();
  const[query,setQuery]=useState(""),[notices,setNotices]=useState([]),[showNotices,setShowNotices]=useState(false);
