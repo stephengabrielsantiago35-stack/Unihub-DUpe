@@ -52,8 +52,14 @@ export default function Meeting() {
       sendSignal(remoteId, { candidate: event.candidate });
     };
     pc.ontrack = event => setRemoteStreams(current => ({ ...current, [remoteId]: event.streams[0] }));
-    pc.onconnectionstatechange = () => setPeerStates(current => ({ ...current, [remoteId]: pc.connectionState }));
-    setPeerStates(current => ({ ...current, [remoteId]: pc.connectionState }));
+    const updatePeerState = () => setPeerStates(current => ({ ...current, [remoteId]: `${pc.connectionState} Â· ICE ${pc.iceConnectionState}` }));
+    pc.onconnectionstatechange = updatePeerState;
+    pc.oniceconnectionstatechange = updatePeerState;
+    pc.onicecandidateerror = event => {
+      console.warn("Meeting ICE server error", { url: event.url, code: event.errorCode, text: event.errorText });
+      setPeerStates(current => ({ ...current, [remoteId]: `ICE server error ${event.errorCode}` }));
+    };
+    updatePeerState();
     peers.current.set(remoteId, pc); return pc;
   }, [sendSignal]);
   const sendLocalDescription = useCallback(async (pc, remoteId, type) => {
