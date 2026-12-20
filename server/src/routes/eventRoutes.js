@@ -1,9 +1,12 @@
 import { Router } from "express";
-import { listEvents, createEvent, rsvpEvent } from "../controllers/eventController.js";
+import { listEvents, getEvent, createEvent, updateEvent, deleteEvent, rsvpEvent } from "../controllers/eventController.js";
 import { protect } from "../middleware/auth.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 const r = Router();
 r.get("/", asyncHandler(listEvents));
+r.get("/:id", asyncHandler(getEvent));
 r.post("/", protect, asyncHandler(createEvent));
+r.put("/:id", protect, asyncHandler(updateEvent));
+r.delete("/:id", protect, asyncHandler(deleteEvent));
 r.post("/:id/rsvp", protect, asyncHandler(rsvpEvent));
 export default r;
