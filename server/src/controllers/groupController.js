@@ -1,13 +1,53 @@
 import StudyGroup from "../models/StudyGroup.js";
-export const listGroups = async (_req, res) => {
-  const groups = await StudyGroup.find().populate("owner", "name").populate("members", "name").sort("-createdAt");
+const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const cleanText = (value, maxLength) => typeof value === "string" ? value.trim().slice(0, maxLength) : "";
+
+export const listGroups = async (req, res) => {
+  const query = {};
+  const search = cleanText(req.query.q, 120);
+  const subject = cleanText(req.query.subject, 80);
+  const course = cleanText(req.query.course, 80);
+  if (search) {
+    const expression = new RegExp(escapeRegex(search), "i");
+    query.$or = ["name", "subject", "course", "university", "description", "meetingDetails"].map(field => ({ [field]: expression }));
+  }
+  if (subject) query.subject = new RegExp(`^${escapeRegex(subject)}$`, "i");
+  if (course) query.course = new RegExp(`^${escapeRegex(course)}$`, "i");
+  const groups = await StudyGroup.find(query).populate("owner", "name").populate("members", "name").sort("-createdAt");
   res.json(groups);
 };
 export const createGroup = async (req, res) => {
-  const { name, subject, course = "", description = "", university = "" } = req.body;
-  if (!name?.trim() || !subject?.trim()) return res.status(400).json({ message: "Group name and subject are required." });
-  const g = await StudyGroup.create({ name: name.trim(), subject: subject.trim(), course: course.trim(), description, university: university.trim(), owner: req.user.id, members: [req.user.id] });
+  const name = cleanText(req.body.name, 80);
+  const subject = cleanText(req.body.subject, 80);
+  if (!name || !subject) return res.status(400).json({ message: "Group name and subject are required." });
+  const g = await StudyGroup.create({ name, subject, course: cleanText(req.body.course, 80), description: cleanText(req.body.description, 1000), meetingDetails: cleanText(req.body.meetingDetails, 200), university: cleanText(req.body.university, 100), owner: req.user.id, members: [req.user.id] });
   res.status(201).json(await g.populate("owner members", "name"));
+};
+
+export const updateGroup = async (req, res) => {
+  const g = await StudyGroup.findById(req.params.id);
+  if (!g) return res.status(404).json({ message: "Group not found." });
+  if (g.owner.toString() !== req.user.id) return res.status(403).json({ message: "Only the group creator can edit this group." });
+  const name = cleanText(req.body.name, 80);
+  const subject = cleanText(req.body.subject, 80);
+  if (!name || !subject) return res.status(400).json({ message: "Group name and subject are required." });
+  g.name = name;
+  g.subject = subject;
+  g.course = cleanText(req.body.course, 80);
+  g.description = cleanText(req.body.description, 1000);
+  g.meetingDetails = cleanText(req.body.meetingDetails, 200);
+  g.university = cleanText(req.body.university, 100);
+  await g.save();
+  res.json(await g.populate("owner members", "name"));
+};
+
+export const deleteGroup = async (req, res) => {
+  const g = await StudyGroup.findById(req.params.id);
+  if (!g) return res.status(404).json({ message: "Group not found." });
+  if (g.owner.toString() !== req.user.id) return res.status(403).json({ message: "Only the group creator can delete this group." });
+  if (g.meeting?.active) return res.status(409).json({ message: "End the active meeting before deleting this group." });
+  await g.deleteOne();
+  res.json({ ok: true });
 };
 
 export const startMeeting = async (req, res) => {

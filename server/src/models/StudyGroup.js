@@ -3,6 +3,7 @@ const groupSchema = new mongoose.Schema({
   name: { type: String, required: true },
   subject: { type: String, required: true },
   course: { type: String, default: "" },
+  meetingDetails: { type: String, default: "" },
   description: { type: String, default: "" },
   owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
   members: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],

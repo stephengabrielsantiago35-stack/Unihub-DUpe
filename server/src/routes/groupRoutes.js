@@ -1,10 +1,12 @@
 import { Router } from "express";
-import { listGroups, createGroup, joinGroup, leaveGroup, startMeeting, getMeeting, endMeeting, scheduleSession, removeScheduledSession } from "../controllers/groupController.js";
+import { listGroups, createGroup, updateGroup, deleteGroup, joinGroup, leaveGroup, startMeeting, getMeeting, endMeeting, scheduleSession, removeScheduledSession } from "../controllers/groupController.js";
 import { protect } from "../middleware/auth.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 const r = Router();
 r.get("/", asyncHandler(listGroups));
 r.post("/", protect, asyncHandler(createGroup));
+r.put("/:id", protect, asyncHandler(updateGroup));
+r.delete("/:id", protect, asyncHandler(deleteGroup));
 r.post("/:id/join", protect, asyncHandler(joinGroup));
 r.post("/:id/leave", protect, asyncHandler(leaveGroup));
 r.post("/:id/meetings", protect, asyncHandler(startMeeting));
