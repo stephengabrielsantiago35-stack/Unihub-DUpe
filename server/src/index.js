@@ -95,12 +95,18 @@ io.on("connection", socket => {
       participants.set(room, current);
       socket.data.meetingId = room;
       socket.data.groupId = group._id.toString();
+      console.info(`[meeting] Participant joined; room has ${current.size}.`);
       reply({ participants: existing, self: socket.user, hostId: group.meeting.host.toString() });
       socket.to(room).emit("participant-joined", { ...socket.user, host: group.meeting.host.toString() === socket.user.id });
       io.to(room).emit("participants", [...current.values()]);
     } catch { reply({ error: "Could not join this meeting." }); }
   });
-  socket.on("webrtc:signal", ({ to, signal }) => { const target = [...(participants.get(socket.data.meetingId)?.values() || [])].find(person => person.userId === to); if (target && signal) io.to(target.socketId).emit("webrtc:signal", { from: socket.user.id, signal }); });
+  socket.on("webrtc:signal", ({ to, signal }) => {
+    const target = [...(participants.get(socket.data.meetingId)?.values() || [])].find(person => person.userId === to);
+    if (!target || !signal) { console.warn("[meeting] Dropped WebRTC signal; target not in room."); return; }
+    io.to(target.socketId).emit("webrtc:signal", { from: socket.user.id, signal });
+    console.info(`[meeting] Forwarded WebRTC ${signal.description?.type || (signal.candidate ? "ICE candidate" : "signal")}.`);
+  });
   socket.on("meeting:chat", ({ message }) => { const text = String(message || "").trim().slice(0, 2000); if (text && socket.data.meetingId) io.to(socket.data.meetingId).emit("meeting:chat", { id: crypto.randomUUID(), senderId: socket.user.id, senderName: socket.user.name, message: text, sentAt: new Date().toISOString() }); });
   socket.on("participant:media", state => { if (socket.data.meetingId) socket.to(socket.data.meetingId).emit("participant:media", { userId: socket.user.id, muted: !state?.audio, cameraOff: !state?.video }); });
   socket.on("meeting:remove", async ({ userId }) => { const room = socket.data.meetingId; const group = await StudyGroup.findById(socket.data.groupId); if (!room || !group || group.meeting.host.toString() !== socket.user.id) return; const target = [...(participants.get(room)?.values() || [])].find(person => person.userId === userId); if (target) io.to(target.socketId).emit("meeting:removed"); });
