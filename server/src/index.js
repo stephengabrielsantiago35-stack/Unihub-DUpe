@@ -103,11 +103,13 @@ io.on("connection", socket => {
   });
   socket.on("webrtc:signal", async ({ meetingId, to, signal }) => {
     const room = meetingId || socket.data.meetingId;
-    const current = participants.get(room);
-    if (!room || !signal || !to || !current?.has(socket.user.id)) { console.warn("[meeting] Dropped WebRTC signal; sender is not registered in that meeting."); return; }
+    if (!room || !signal || !to) { console.warn("[meeting] Dropped malformed WebRTC signal."); return; }
     if (socket.data.meetingId !== room) {
+      const group = await StudyGroup.findOne({ "meeting.id": room, "meeting.active": true }).select("members");
+      if (!group?.members.some(member => member.toString() === socket.user.id)) { console.warn("[meeting] Dropped WebRTC signal; sender is not a member of the active meeting."); return; }
       await socket.join(room);
       socket.data.meetingId = room;
+      console.info("[meeting] Restored participant socket to its active room.");
     }
     socket.to(room).emit("webrtc:signal", { from: socket.user.id, to, signal });
     console.info(`[meeting] Forwarded WebRTC ${signal.description?.type || (signal.candidate ? "ICE candidate" : "signal")}.`);
