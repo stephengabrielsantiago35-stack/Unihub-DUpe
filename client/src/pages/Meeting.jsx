@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
+﻿import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { io } from "socket.io-client";
 import api from "../api/axios.js";
@@ -17,9 +17,9 @@ function VideoTile({ person, stream, self, muted, sharing, connectionState, outp
   }, [stream, self]);
   useEffect(() => {
     const player = video.current;
-    if (!player || typeof player.setSinkId !== "function") return;
-    player.setSinkId(outputDeviceId || "").catch(() => {});
-  }, [outputDeviceId]);
+    if (self || !outputDeviceId || !player || typeof player.setSinkId !== "function") return;
+    void player.setSinkId(outputDeviceId).catch(() => {});
+  }, [outputDeviceId, self]);
   useEffect(() => {
     const audioTrack = stream?.getAudioTracks().find(track => track.enabled && track.readyState === "live");
     if (!audioTrack || person.muted) { setSpeaking(false); return; }
@@ -48,12 +48,24 @@ export default function Meeting() {
   const { meetingId } = useParams(); const { user } = useContext(AuthContext); const navigate = useNavigate();
   const [meeting, setMeeting] = useState(null), [people, setPeople] = useState([]), [remoteStreams, setRemoteStreams] = useState({}), [peerStates, setPeerStates] = useState({});
   const [mic, setMic] = useState(true), [camera, setCamera] = useState(true), [panel, setPanel] = useState(""), [tab, setTab] = useState("chat");
-  const [deviceList, setDeviceList] = useState({ audioinput: [], audiooutput: [], videoinput: [] });
+  const [deviceList, setDeviceList] = useState({ audioinput: [], audiooutput: [] });
   const [micDeviceId, setMicDeviceId] = useState(""), [speakerDeviceId, setSpeakerDeviceId] = useState(""), [facingMode, setFacingMode] = useState("user");
   const [deviceBusy, setDeviceBusy] = useState(false);
   const [messages, setMessages] = useState([]), [draft, setDraft] = useState(""), [error, setError] = useState(""), [connected, setConnected] = useState(false), [screen, setScreen] = useState(false);
   const socket = useRef(null), localStream = useRef(null), peers = useRef(new Map()), sfuPeers = useRef(new Map()), published = useRef(false), screenStream = useRef(null), chatEnd = useRef(null);
   const iceServers = useRef([{ urls: "stun:stun.l.google.com:19302" }]);
+
+  const refreshDevices = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const audioinput = devices.filter(device => device.kind === "audioinput");
+      const audiooutput = devices.filter(device => device.kind === "audiooutput");
+      setDeviceList({ audioinput, audiooutput });
+      setMicDeviceId(current => current || localStream.current?.getAudioTracks()[0]?.getSettings().deviceId || audioinput[0]?.deviceId || "");
+      setSpeakerDeviceId(current => current || audiooutput[0]?.deviceId || "");
+    } catch { /* Device selection stays optional where enumeration is unavailable. */ }
+  }, []);
 
   const subscribePublication = useCallback(async publication => {
     if (!publication || publication.userId === user._id || sfuPeers.current.has(publication.userId)) return;
@@ -126,8 +138,8 @@ export default function Meeting() {
       ]) : [];
       const audioTracks = audioResult?.status === "fulfilled" ? audioResult.value.getAudioTracks() : [];
       const videoTracks = videoResult?.status === "fulfilled" ? videoResult.value.getVideoTracks() : [];
-      void refreshDevices();
       localStream.current = new MediaStream([...audioTracks, ...videoTracks]);
+      void refreshDevices();
       setMic(audioTracks.length > 0); setCamera(videoTracks.length > 0);
       if (!audioTracks.length || !videoTracks.length) {
         const unavailable = [!audioTracks.length && "Microphone unavailable or permission denied", !videoTracks.length && "Camera unavailable or permission denied"].filter(Boolean);
@@ -154,55 +166,54 @@ export default function Meeting() {
     };
     start();
     return () => { active = false; socket.current?.emit("meeting:leave"); socket.current?.disconnect(); peers.current.forEach(pc => pc.close()); peers.current.clear(); sfuPeers.current.forEach(pc => pc.close()); sfuPeers.current.clear(); published.current = false; localStream.current?.getTracks().forEach(t => t.stop()); screenStream.current?.getTracks().forEach(t => t.stop()); };
-  }, [meeting, meetingId, publishMedia, subscribePublication, navigate, user._id]);
+  }, [meeting, meetingId, publishMedia, subscribePublication, navigate, user._id, refreshDevices]);
 
-  useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
-  const refreshDevices = useCallback(async () => {
-    if (!navigator.mediaDevices?.enumerateDevices) return;
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const grouped = { audioinput: [], audiooutput: [], videoinput: [] };
-      devices.forEach(device => grouped[device.kind]?.push(device));
-      setDeviceList(grouped);
-      setMicDeviceId(current => current || localStream.current?.getAudioTracks()[0]?.getSettings().deviceId || grouped.audioinput[0]?.deviceId || "");
-      setSpeakerDeviceId(current => current || grouped.audiooutput[0]?.deviceId || "");
-    } catch { /* Device enumeration is optional on some browsers. */ }
-  }, []);
   useEffect(() => {
-    void refreshDevices();
     const devices = navigator.mediaDevices;
+    void refreshDevices();
     devices?.addEventListener?.("devicechange", refreshDevices);
     return () => devices?.removeEventListener?.("devicechange", refreshDevices);
   }, [refreshDevices]);
+  useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
   const replaceTrack = async (kind, nextTrack) => {
-    const oldTrack = localStream.current?.getTracks().find(track => track.kind === kind);
-    if (oldTrack) localStream.current.removeTrack(oldTrack);
+    const previous = localStream.current?.getTracks().find(track => track.kind === kind);
+    if (previous) localStream.current.removeTrack(previous);
     if (nextTrack) localStream.current?.addTrack(nextTrack);
-    const publisher = peers.current.get("__publisher__");
-    const sender = publisher?.getSenders().find(item => item.__kind === kind || item.track?.kind === kind);
+    const sender = peers.current.get("__publisher__")?.getSenders().find(item => item.__kind === kind || item.track?.kind === kind);
     if (sender) { sender.__kind = kind; await sender.replaceTrack(nextTrack || null); }
-    oldTrack?.stop();
+    previous?.stop();
   };
   const chooseMicrophone = async deviceId => {
-    setMicDeviceId(deviceId); setDeviceBusy(true);
+    setDeviceBusy(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true, video: false });
       const track = stream.getAudioTracks()[0];
-      if (track) { track.enabled = mic; await replaceTrack("audio", track); socket.current?.emit("participant:media", { audio: mic, video: camera }); }
-      await refreshDevices(); setError("");
-    } catch (e) { setError(e.name === "NotAllowedError" ? "Microphone permission is blocked. Allow access in your browser settings." : "That microphone could not be selected."); }
-    finally { setDeviceBusy(false); }
+      if (!track) throw new Error("No microphone track was returned.");
+      track.enabled = mic;
+      await replaceTrack("audio", track);
+      setMicDeviceId(track.getSettings().deviceId || deviceId);
+      socket.current?.emit("participant:media", { audio: mic, video: camera });
+      setError("");
+      await refreshDevices();
+    } catch (e) {
+      setError(e.name === "NotAllowedError" ? "Microphone permission is blocked. Allow it in browser settings." : "That microphone could not be selected.");
+    } finally { setDeviceBusy(false); }
   };
   const flipCamera = async () => {
+    if (screen) { setError("Stop screen sharing before switching cameras."); return; }
     setDeviceBusy(true);
     const nextFacing = facingMode === "user" ? "environment" : "user";
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: nextFacing }, width: { ideal: 1280 }, height: { ideal: 720 } } });
       const track = stream.getVideoTracks()[0];
-      if (track) { track.enabled = camera; await replaceTrack("video", track); setFacingMode(nextFacing); }
-      await refreshDevices(); setError("");
-    } catch (e) { setError(e.name === "NotAllowedError" ? "Camera permission is blocked. Allow access in your browser settings." : "Could not switch cameras on this device."); }
-    finally { setDeviceBusy(false); }
+      if (!track) throw new Error("No camera track was returned.");
+      track.enabled = camera;
+      await replaceTrack("video", track);
+      setFacingMode(nextFacing);
+      setError("");
+    } catch (e) {
+      setError(e.name === "NotAllowedError" ? "Camera permission is blocked. Allow it in browser settings." : "Could not switch cameras on this device.");
+    } finally { setDeviceBusy(false); }
   };
   const toggleTrack = (kind) => { const next = kind === "audio" ? !mic : !camera; (localStream.current?.getTracks() || []).filter(t => t.kind === kind).forEach(t => { t.enabled = next; }); kind === "audio" ? setMic(next) : setCamera(next); socket.current?.emit("participant:media", { audio: kind === "audio" ? next : mic, video: kind === "video" ? next : camera }); };
   const shareScreen = async () => { try { if (screen) { screenStream.current?.getTracks().forEach(t => t.stop()); return; } const stream = await navigator.mediaDevices.getDisplayMedia({ video: true }); screenStream.current = stream; const track = stream.getVideoTracks()[0]; peers.current.forEach(pc => { const sender = pc.getSenders().find(s => s.track?.kind === "video"); if (sender) sender.replaceTrack(track); }); setScreen(true); track.onended = () => { peers.current.forEach(pc => { const sender = pc.getSenders().find(s => s.track?.kind === "video"); if (sender) sender.replaceTrack(localStream.current?.getVideoTracks()[0] || null); }); setScreen(false); }; } catch (e) { if (e.name !== "NotAllowedError") setError("Screen sharing could not start."); } };
@@ -212,6 +223,7 @@ export default function Meeting() {
 
   if (!meeting && !error) return <div className="meeting-loading">Connecting to your meeting…</div>;
   const self = { userId: user._id, name: user.name, avatarUrl: user.avatarUrl, cameraOff: !camera, muted: !mic, host: meeting?.hostId === user._id };
+  const canChooseSpeaker = typeof HTMLMediaElement !== "undefined" && typeof HTMLMediaElement.prototype.setSinkId === "function";
   return <main className="meeting-page"><header className="meeting-header"><a className="meeting-brand" href="/groups">UniHub</a><div><strong>{meeting?.groupName || "Study room"}</strong><small>{connected ? "Live meeting" : "Connecting…"}</small></div><button className="meeting-info-btn" onClick={copyLink}>Meeting details · Copy link</button></header>
     {error && <div className="meeting-alert" role="alert"><span>{error}</span><button onClick={() => setError("")}>×</button></div>}
     <section className={`meeting-stage${panel ? " with-panel" : ""}`}><div className={`meeting-grid count-${Math.max(1, Math.min(people.length, 8))}`}>
@@ -219,8 +231,8 @@ export default function Meeting() {
       {people.filter(p => p.userId !== user._id).map(person => <VideoTile key={person.userId} person={person} stream={remoteStreams[person.userId]} muted={false} connectionState={peerStates[person.userId]} outputDeviceId={speakerDeviceId}/>)}
       {people.length === 1 && <div className="meeting-wait"><span className="live-dot"/>You’re in the room. Share the meeting link to invite your group.</div>}
     </div>
-    {panel && <aside className="meeting-sidepanel"><div className="panel-heading"><div className="meeting-tabs"><button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}>Chat</button><button className={tab === "people" ? "active" : ""} onClick={() => setTab("people")}>People ({people.length})</button><button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}>Settings</button></div><button className="meeting-panel-close" onClick={() => setPanel("")}>×</button></div>
-      {tab === "chat" ? <><div className="meeting-chat">{messages.length ? messages.map(m => <article className="chat-message" key={m.id}><strong>{m.senderName}</strong><time>{new Date(m.sentAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time><p>{m.message}</p></article>) : <div className="meeting-empty">Messages sent here are visible to everyone in the room.</div>}<div ref={chatEnd}/></div><form className="meeting-chat-form" onSubmit={sendChat}><input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Send a message" maxLength={2000}/><button disabled={!draft.trim()}>Send</button></form></> : tab === "people" ? <div className="meeting-people">{people.map(p => <div className="meeting-person" key={p.userId}><Avatar user={p} className="avatar"/><span>{p.name}{p.userId === user._id ? " (you)" : ""}{p.host ? " · Host" : ""}</span>{meeting?.hostId === user._id && p.userId !== user._id && <button title={`Remove ${p.name}`} onClick={() => socket.current?.emit("meeting:remove", { userId: p.userId })}>Remove</button>}</div>)}</div> : <div className="meeting-device-settings"><label>Microphone<select value={micDeviceId} onChange={e => void chooseMicrophone(e.target.value)} disabled={deviceBusy || !deviceList.audioinput.length}><option value="">Default microphone</option>{deviceList.audioinput.map((device, i) => <option key={device.deviceId || i} value={device.deviceId}>{device.label || `Microphone ${i + 1}`}</option>)}</select></label><label>Speaker<select value={speakerDeviceId} onChange={e => setSpeakerDeviceId(e.target.value)} disabled={!deviceList.audiooutput.length || !HTMLMediaElement.prototype.setSinkId}><option value="">Default speaker</option>{deviceList.audiooutput.map((device, i) => <option key={device.deviceId || i} value={device.deviceId}>{device.label || `Speaker ${i + 1}`}</option>)}</select></label><button className="meeting-camera-switch" onClick={() => void flipCamera()} disabled={deviceBusy || !camera}>Switch to {facingMode === "user" ? "rear" : "front"} camera</button>{!HTMLMediaElement.prototype.setSinkId && <small>Your browser chooses the speaker automatically. Speaker selection is not available here.</small>}<small>Device choices depend on your phone and browser permissions.</small></div>}
+    {panel && <aside className="meeting-sidepanel"><div className="panel-heading"><div className="meeting-tabs"><button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}>Chat</button><button className={tab === "people" ? "active" : ""} onClick={() => setTab("people")}>People ({people.length})</button><button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}>Devices</button></div><button className="meeting-panel-close" onClick={() => setPanel("")}>×</button></div>
+      {tab === "chat" ? <><div className="meeting-chat">{messages.length ? messages.map(m => <article className="chat-message" key={m.id}><strong>{m.senderName}</strong><time>{new Date(m.sentAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time><p>{m.message}</p></article>) : <div className="meeting-empty">Messages sent here are visible to everyone in the room.</div>}<div ref={chatEnd}/></div><form className="meeting-chat-form" onSubmit={sendChat}><input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Send a message" maxLength={2000}/><button disabled={!draft.trim()}>Send</button></form></> : tab === "people" ? <div className="meeting-people">{people.map(p => <div className="meeting-person" key={p.userId}><Avatar user={p} className="avatar"/><span>{p.name}{p.userId === user._id ? " (you)" : ""}{p.host ? " · Host" : ""}</span>{meeting?.hostId === user._id && p.userId !== user._id && <button title={`Remove ${p.name}`} onClick={() => socket.current?.emit("meeting:remove", { userId: p.userId })}>Remove</button>}</div>)}</div> : <div className="meeting-device-settings"><label>Microphone<select value={micDeviceId} onChange={event => void chooseMicrophone(event.target.value)} disabled={deviceBusy || !deviceList.audioinput.length}><option value="">Default microphone</option>{deviceList.audioinput.map((device, index) => <option value={device.deviceId} key={device.deviceId || index}>{device.label || `Microphone ${index + 1}`}</option>)}</select></label><label>Speaker<select value={speakerDeviceId} onChange={event => setSpeakerDeviceId(event.target.value)} disabled={!canChooseSpeaker || !deviceList.audiooutput.length}><option value="">Default speaker</option>{deviceList.audiooutput.map((device, index) => <option value={device.deviceId} key={device.deviceId || index}>{device.label || `Speaker ${index + 1}`}</option>)}</select></label><button className="meeting-camera-switch" onClick={() => void flipCamera()} disabled={deviceBusy || !camera || screen}>Switch to {facingMode === "user" ? "rear" : "front"} camera</button>{!canChooseSpeaker && <small>This browser uses your phone’s default speaker and does not support speaker selection.</small>}<small>Camera switching is available when the device has front and rear cameras.</small></div>}
     </aside>}
     </section>
     <footer className="meeting-toolbar"><div className="meeting-clock">{new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div><div className="meeting-actions"><button className={!mic ? "off" : ""} onClick={() => toggleTrack("audio")}><b>{mic ? "⌕" : "×"}</b>{mic ? "Mute" : "Unmute"}</button><button className={!camera ? "off" : ""} onClick={() => toggleTrack("video")}><b>{camera ? "▣" : "×"}</b>{camera ? "Camera off" : "Camera on"}</button><button className={screen ? "active" : ""} onClick={shareScreen}><b>▤</b>{screen ? "Stop share" : "Share screen"}</button><button className={panel && tab === "chat" ? "active" : ""} onClick={() => { setTab("chat"); setPanel(panel === "chat" ? "" : "chat"); }}><b>▱</b>Chat</button><button className={panel && tab === "people" ? "active" : ""} onClick={() => { setTab("people"); setPanel(panel === "people" ? "" : "people"); }}><b>♙</b>People</button><button className={panel && tab === "settings" ? "active" : ""} onClick={() => { setTab("settings"); setPanel(panel === "settings" ? "" : "settings"); }}><b>⚙</b>Devices</button><button onClick={copyLink}><b>ⓘ</b>Details</button><button className="meeting-leave" onClick={leave}><b>↗</b>{self.host ? "End meeting" : "Leave"}</button></div><div className="meeting-clock">{people.length} in room</div></footer>
