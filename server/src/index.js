@@ -82,6 +82,15 @@ io.use(async (socket, next) => {
 });
 
 const participants = new Map();
+const sfuPublications = new Map();
+async function sfuRequest(path, body, method = "POST") {
+  if (!process.env.SFU_APP_ID || !process.env.SFU_APP_SECRET) throw new Error("Cloudflare Realtime SFU is not configured.");
+  const response = await fetch(`https://rtc.live.cloudflare.com/v1/apps/${process.env.SFU_APP_ID}${path}`, { method, headers: { Authorization: `Bearer ${process.env.SFU_APP_SECRET}`, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(15000) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(`Cloudflare SFU request failed (${response.status}): ${data.error || data.message || "request rejected"}`);
+  return data;
+}
+async function createSfuSession() { const data = await sfuRequest("/sessions/new"); if (!data.sessionId) throw new Error("Cloudflare did not return an SFU session."); return data.sessionId; }
 io.on("connection", socket => {
   socket.on("meeting:join", async ({ meetingId }, reply = () => {}) => {
     try {
@@ -101,6 +110,7 @@ io.on("connection", socket => {
       reply({ participants: existing, self: socket.user, hostId: group.meeting.host.toString() });
       socket.to(room).emit("participant-joined", { ...socket.user, host: group.meeting.host.toString() === socket.user.id });
       io.to(room).emit("participants", [...current.values()]);
+      socket.emit("sfu:publications", [...(sfuPublications.get(room)?.values() || [])].filter(item => item.userId !== socket.user.id));
     } catch { reply({ error: "Could not join this meeting." }); }
   });
   socket.on("webrtc:signal", async ({ meetingId, to, signal }) => {
@@ -127,6 +137,40 @@ io.on("connection", socket => {
     }
     io.to(target.socketId).emit("webrtc:signal", { from: socket.user.id, to: recipient, signal });
     console.info(`[meeting] Forwarded WebRTC ${signal.description?.type || (signal.candidate ? "ICE candidate" : "signal")}.`);
+  });
+  socket.on("sfu:publish", async ({ sessionDescription, tracks }, reply = () => {}) => {
+    const room = socket.data.meetingId;
+    if (!room || participants.get(room)?.get(socket.user.id)?.socketId !== socket.id) return reply({ error: "Join the active meeting before publishing media." });
+    try {
+      let publications = sfuPublications.get(room); if (!publications) sfuPublications.set(room, publications = new Map());
+      const previous = publications.get(socket.user.id); if (previous) return reply({ publication: previous, duplicate: true });
+      if (!sessionDescription || sessionDescription.type !== "offer" || !Array.isArray(tracks) || !tracks.length || tracks.length > 3) return reply({ error: "Invalid media publication." });
+      const sessionId = await createSfuSession();
+      const answer = await sfuRequest(`/sessions/${sessionId}/tracks/new`, { sessionDescription, tracks: tracks.map(({ mid, trackName }) => ({ location: "local", mid, trackName })) });
+      if (!answer.sessionDescription || answer.errorCode) throw new Error(answer.errorDescription || "Cloudflare rejected the media publication.");
+      const publication = { userId: socket.user.id, name: socket.user.name, sessionId, tracks: tracks.map(({ trackName, kind }) => ({ trackName, kind })) };
+      publications.set(socket.user.id, publication);
+      reply({ publication, sessionDescription: answer.sessionDescription });
+      socket.to(room).emit("sfu:publication", publication);
+      console.info(`[meeting] SFU publication ready (${publication.tracks.map(track => track.trackName).join(", ")}).`);
+    } catch (error) { console.error("[meeting] SFU publish failed:", error.message); reply({ error: error.message }); }
+  });
+  socket.on("sfu:subscribe", async ({ publisherSessionId, tracks }, reply = () => {}) => {
+    const room = socket.data.meetingId;
+    const allowed = [...(sfuPublications.get(room)?.values() || [])].some(item => item.sessionId === publisherSessionId);
+    if (!room || participants.get(room)?.get(socket.user.id)?.socketId !== socket.id || !allowed || !Array.isArray(tracks) || !tracks.length) return reply({ error: "That participant's media is no longer available." });
+    try {
+      const sessionId = await createSfuSession();
+      const offer = await sfuRequest(`/sessions/${sessionId}/tracks/new`, { tracks: tracks.map(trackName => ({ location: "remote", sessionId: publisherSessionId, trackName })) });
+      if (!offer.sessionDescription || offer.errorCode) throw new Error(offer.errorDescription || "Cloudflare rejected the media subscription.");
+      reply({ sessionId, sessionDescription: offer.sessionDescription });
+    } catch (error) { console.error("[meeting] SFU subscribe failed:", error.message); reply({ error: error.message }); }
+  });
+  socket.on("sfu:renegotiate", async ({ sessionId, sessionDescription }, reply = () => {}) => {
+    const room = socket.data.meetingId;
+    if (!room || participants.get(room)?.get(socket.user.id)?.socketId !== socket.id || !sessionId || sessionDescription?.type !== "answer") return reply({ error: "Invalid SFU answer." });
+    try { reply(await sfuRequest(`/sessions/${sessionId}/renegotiate`, { sessionDescription }, "PUT")); }
+    catch (error) { console.error("[meeting] SFU renegotiation failed:", error.message); reply({ error: error.message }); }
   });
   socket.on("meeting:rtc-state", ({ remoteId, iceState, connectionState }) => {
     const room = socket.data.meetingId;
@@ -161,6 +205,9 @@ function leaveSocket(socket) {
   if (!room || !current) return;
   if (current.get(socket.user.id)?.socketId !== socket.id) return;
   current.delete(socket.user.id);
+  const publications = sfuPublications.get(room);
+  if (publications) { publications.delete(socket.user.id); if (!publications.size) sfuPublications.delete(room); }
+  socket.to(room).emit("sfu:participant-left", { userId: socket.user.id });
   socket.to(room).emit("participant-left", { userId: socket.user.id });
   io.to(room).emit("participants", [...current.values()]);
   if (!current.size) participants.delete(room);
