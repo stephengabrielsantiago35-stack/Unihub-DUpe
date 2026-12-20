@@ -25,7 +25,8 @@ function VideoTile({ person, stream, self, muted, sharing, connectionState }) {
     const samples = new Uint8Array(analyser.fftSize); const timer = setInterval(() => { analyser.getByteTimeDomainData(samples); let total = 0; for (const value of samples) total += (value - 128) ** 2; setSpeaking(Math.sqrt(total / samples.length) > 5); }, 160);
     return () => { clearInterval(timer); source.disconnect(); context.close(); setSpeaking(false); };
   }, [stream, person.muted]);
-  return <article className={`meeting-tile${speaking ? " speaking" : ""}${sharing ? " screen-tile" : ""}`}><video ref={video} autoPlay playsInline muted={self || muted} className={person.cameraOff ? "hidden-video" : ""}/>{(!stream || person.cameraOff) && <div className={`meeting-avatar${speaking ? " speaking" : ""}`}><Avatar user={person} className="avatar meeting-face"/></div>}{playbackBlocked && <button className="enable-audio" onClick={() => { const player = video.current; if (player) { player.muted = false; player.play().then(() => setPlaybackBlocked(false)).catch(() => {}); } }}>Enable audio</button>}<div className="tile-name">{person.name}{person.host ? " · Host" : ""}{self ? " (you)" : ""}</div>{person.muted && <span className="tile-status">Mic off</span>}{!self && connectionState && connectionState !== "connected" && <span className="tile-status">Media {connectionState}</span>}</article>;
+  const mediaConnected = connectionState === "connected · ICE connected";
+  return <article className={`meeting-tile${speaking ? " speaking" : ""}${sharing ? " screen-tile" : ""}`}><video ref={video} autoPlay playsInline muted={self || muted} className={person.cameraOff ? "hidden-video" : ""}/>{(!stream || person.cameraOff) && <div className={`meeting-avatar${speaking ? " speaking" : ""}`}><Avatar user={person} className="avatar meeting-face"/></div>}{playbackBlocked && <button className="enable-audio" onClick={() => { const player = video.current; if (player) { player.muted = false; player.play().then(() => setPlaybackBlocked(false)).catch(() => {}); } }}>Enable audio</button>}<div className="tile-name">{person.name}{person.host ? " · Host" : ""}{self ? " (you)" : ""}</div>{person.muted && <span className="tile-status">Mic off</span>}{!self && connectionState && !mediaConnected && <span className="tile-status">Media {connectionState}</span>}</article>;
 }
 
 export default function Meeting() {
@@ -52,7 +53,13 @@ export default function Meeting() {
       if (!pc._localDescriptionSignalled) { pc._pendingLocalCandidates.push(event.candidate); return; }
       sendSignal(remoteId, { candidate: event.candidate });
     };
-    pc.ontrack = event => setRemoteStreams(current => ({ ...current, [remoteId]: event.streams[0] }));
+    pc.ontrack = event => setRemoteStreams(current => {
+      const incoming = event.streams?.[0];
+      if (incoming) return { ...current, [remoteId]: incoming };
+      const stream = current[remoteId] || new MediaStream();
+      if (!stream.getTracks().some(track => track.id === event.track.id)) stream.addTrack(event.track);
+      return { ...current, [remoteId]: stream };
+    });
     const updatePeerState = () => setPeerStates(current => ({ ...current, [remoteId]: `${pc.connectionState} · ICE ${pc.iceConnectionState}` }));
     pc.onconnectionstatechange = updatePeerState;
     pc.oniceconnectionstatechange = () => {
@@ -73,7 +80,6 @@ export default function Meeting() {
     };
     pc.onicecandidateerror = event => {
       console.warn("Meeting ICE server error", { url: event.url, code: event.errorCode, text: event.errorText });
-      setPeerStates(current => ({ ...current, [remoteId]: `ICE server error ${event.errorCode}` }));
     };
     updatePeerState();
     peers.current.set(remoteId, pc); return pc;
