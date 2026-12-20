@@ -90,7 +90,7 @@ io.on("connection", socket => {
       const current = participants.get(room) || new Map();
       if (current.size >= 8 && !current.has(socket.user.id)) return reply({ error: "This study room has reached its 8 participant limit." });
       const existing = [...current.values()].filter(person => person.userId !== socket.user.id);
-      socket.join(room);
+      await socket.join(room);
       current.set(socket.user.id, { userId: socket.user.id, socketId: socket.id, name: socket.user.name, avatarUrl: socket.user.avatarUrl, host: group.meeting.host.toString() === socket.user.id });
       participants.set(room, current);
       socket.data.meetingId = room;
@@ -102,9 +102,9 @@ io.on("connection", socket => {
     } catch { reply({ error: "Could not join this meeting." }); }
   });
   socket.on("webrtc:signal", ({ to, signal }) => {
-    const target = [...(participants.get(socket.data.meetingId)?.values() || [])].find(person => person.userId === to);
-    if (!target || !signal) { console.warn("[meeting] Dropped WebRTC signal; target not in room."); return; }
-    io.to(target.socketId).emit("webrtc:signal", { from: socket.user.id, signal });
+    const room = socket.data.meetingId;
+    if (!room || !signal || !to) { console.warn("[meeting] Dropped WebRTC signal; sender is not in a meeting room."); return; }
+    socket.to(room).emit("webrtc:signal", { from: socket.user.id, to, signal });
     console.info(`[meeting] Forwarded WebRTC ${signal.description?.type || (signal.candidate ? "ICE candidate" : "signal")}.`);
   });
   socket.on("meeting:chat", ({ message }) => { const text = String(message || "").trim().slice(0, 2000); if (text && socket.data.meetingId) io.to(socket.data.meetingId).emit("meeting:chat", { id: crypto.randomUUID(), senderId: socket.user.id, senderName: socket.user.name, message: text, sentAt: new Date().toISOString() }); });
