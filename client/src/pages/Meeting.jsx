@@ -39,7 +39,8 @@ export default function Meeting() {
   const sendSignal = useCallback((to, signal) => socket.current?.emit("webrtc:signal", { meetingId, to, signal }), [meetingId]);
   const createPeer = useCallback((remoteId) => {
     if (peers.current.has(remoteId)) return peers.current.get(remoteId);
-    const pc = new RTCPeerConnection({ iceServers: iceServers.current });
+    const hasTurnRelay = iceServers.current.some(server => server.username && server.credential);
+    const pc = new RTCPeerConnection({ iceServers: iceServers.current, iceTransportPolicy: hasTurnRelay ? "relay" : "all" });
     const localTracks = localStream.current?.getTracks() || [];
     for (const track of localTracks) pc.addTrack(track, localStream.current);
     for (const kind of ["audio", "video"]) if (!localTracks.some(track => track.kind === kind)) pc.addTransceiver(kind, { direction: "recvonly" });
