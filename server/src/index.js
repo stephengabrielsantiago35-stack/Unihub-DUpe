@@ -40,6 +40,7 @@ app.use("/api/resources", resourceRoutes);
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
 app.get("/api/meetings/ice", protect, async (req, res) => {
   const iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
+  let turnAvailable = false;
   if (process.env.TURN_KEY_ID && process.env.TURN_KEY_API_TOKEN) {
     try {
       const response = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${process.env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
@@ -49,17 +50,21 @@ app.get("/api/meetings/ice", protect, async (req, res) => {
       });
       if (!response.ok) throw new Error(`Cloudflare TURN credential request failed (${response.status}).`);
       const credentials = await response.json();
-      if (Array.isArray(credentials.iceServers) && credentials.iceServers.length) iceServers.push(...credentials.iceServers);
+      if (Array.isArray(credentials.iceServers) && credentials.iceServers.length) {
+        iceServers.push(...credentials.iceServers);
+        turnAvailable = true;
+        console.info("Cloudflare TURN credentials issued for meeting.");
+      }
     } catch (error) {
       console.error("Cloudflare TURN credentials unavailable:", error.message);
     }
-  }
+  } else console.warn("TURN key is not configured; meetings are using STUN only.");
   if (process.env.TURN_URL && process.env.TURN_SHARED_SECRET) {
     const username = `${Math.floor(Date.now() / 1000) + 43200}:${req.user.id}`;
     const credential = crypto.createHmac("sha1", process.env.TURN_SHARED_SECRET).update(username).digest("base64");
     iceServers.push({ urls: process.env.TURN_URL.split(",").map(url => url.trim()), username, credential });
   }
-  res.json({ iceServers });
+  res.json({ iceServers, turnAvailable });
 });
 
 const PORT = Number(process.env.PORT) || 5000;
