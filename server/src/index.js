@@ -112,8 +112,10 @@ io.on("connection", socket => {
     const current = participants.get(room);
     const otherUsers = current ? [...current.keys()].filter(userId => userId !== socket.user.id) : [];
     const recipient = to || (otherUsers.length === 1 ? otherUsers[0] : null);
-    if (!room || !signal || !recipient || !current?.has(socket.user.id)) {
-      console.warn(`[meeting] Dropped malformed WebRTC signal: room=${Boolean(room)}, sender=${Boolean(current?.has(socket.user.id))}, recipient=${Boolean(recipient)}, signal=${Boolean(signal)}.`);
+    const sender = current?.get(socket.user.id);
+    const target = recipient ? current?.get(recipient) : null;
+    if (!room || !signal || !recipient || sender?.socketId !== socket.id || !target) {
+      console.warn(`[meeting] Dropped WebRTC signal: room=${Boolean(room)}, activeSender=${sender?.socketId === socket.id}, activeRecipient=${Boolean(target)}, signal=${Boolean(signal)}.`);
       return;
     }
     if (socket.data.meetingId !== room) {
@@ -123,7 +125,7 @@ io.on("connection", socket => {
       socket.data.meetingId = room;
       console.info("[meeting] Restored participant socket to its active room.");
     }
-    socket.to(room).emit("webrtc:signal", { from: socket.user.id, to: recipient, signal });
+    io.to(target.socketId).emit("webrtc:signal", { from: socket.user.id, to: recipient, signal });
     console.info(`[meeting] Forwarded WebRTC ${signal.description?.type || (signal.candidate ? "ICE candidate" : "signal")}.`);
   });
   socket.on("meeting:chat", ({ message }) => { const text = String(message || "").trim().slice(0, 2000); if (text && socket.data.meetingId) io.to(socket.data.meetingId).emit("meeting:chat", { id: crypto.randomUUID(), senderId: socket.user.id, senderName: socket.user.name, message: text, sentAt: new Date().toISOString() }); });
