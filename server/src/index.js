@@ -102,8 +102,18 @@ io.on("connection", socket => {
     } catch { reply({ error: "Could not join this meeting." }); }
   });
   socket.on("webrtc:signal", async ({ meetingId, to, signal }) => {
-    const room = meetingId || socket.data.meetingId;
-    if (!room || !signal || !to) { console.warn("[meeting] Dropped malformed WebRTC signal."); return; }
+    let room = meetingId || socket.data.meetingId;
+    if (!room) {
+      const activeRooms = [...participants.entries()].filter(([, current]) => current.has(socket.user.id));
+      if (activeRooms.length === 1) room = activeRooms[0][0];
+    }
+    const current = participants.get(room);
+    const otherUsers = current ? [...current.keys()].filter(userId => userId !== socket.user.id) : [];
+    const recipient = to || (otherUsers.length === 1 ? otherUsers[0] : null);
+    if (!room || !signal || !recipient || !current?.has(socket.user.id)) {
+      console.warn(`[meeting] Dropped malformed WebRTC signal: room=${Boolean(room)}, sender=${Boolean(current?.has(socket.user.id))}, recipient=${Boolean(recipient)}, signal=${Boolean(signal)}.`);
+      return;
+    }
     if (socket.data.meetingId !== room) {
       const group = await StudyGroup.findOne({ "meeting.id": room, "meeting.active": true }).select("members");
       if (!group?.members.some(member => member.toString() === socket.user.id)) { console.warn("[meeting] Dropped WebRTC signal; sender is not a member of the active meeting."); return; }
@@ -111,7 +121,7 @@ io.on("connection", socket => {
       socket.data.meetingId = room;
       console.info("[meeting] Restored participant socket to its active room.");
     }
-    socket.to(room).emit("webrtc:signal", { from: socket.user.id, to, signal });
+    socket.to(room).emit("webrtc:signal", { from: socket.user.id, to: recipient, signal });
     console.info(`[meeting] Forwarded WebRTC ${signal.description?.type || (signal.candidate ? "ICE candidate" : "signal")}.`);
   });
   socket.on("meeting:chat", ({ message }) => { const text = String(message || "").trim().slice(0, 2000); if (text && socket.data.meetingId) io.to(socket.data.meetingId).emit("meeting:chat", { id: crypto.randomUUID(), senderId: socket.user.id, senderName: socket.user.name, message: text, sentAt: new Date().toISOString() }); });
