@@ -154,7 +154,7 @@ export default function Meeting() {
     };
     start();
     return () => { active = false; socket.current?.emit("meeting:leave"); socket.current?.disconnect(); peers.current.forEach(pc => pc.close()); peers.current.clear(); sfuPeers.current.forEach(pc => pc.close()); sfuPeers.current.clear(); published.current = false; localStream.current?.getTracks().forEach(t => t.stop()); screenStream.current?.getTracks().forEach(t => t.stop()); };
-  }, [meeting, meetingId, publishMedia, subscribePublication, navigate, user._id, refreshDevices]);
+  }, [meeting, meetingId, publishMedia, subscribePublication, navigate, user._id]);
 
   useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
   const refreshDevices = useCallback(async () => {
