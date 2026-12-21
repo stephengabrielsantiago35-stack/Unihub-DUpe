@@ -8,7 +8,12 @@ const userSchema = new mongoose.Schema({
   university: { type: String, default: "" },
   course: { type: String, default: "" },
   yearOfStudy: { type: String, enum: ["", "Year 1", "Year 2", "Year 3", "Year 4", "Year 5+", "Postgraduate", "Other"], default: "" },
-  avatarUrl: { type: String, default: "" },
+  avatarUrl: { type: String,default: ""},
+  emailVerified: { type: Boolean, default: true },
+  emailVerificationCodeHash: { type: String, default: "" },
+  emailVerificationExpiresAt: { type: Date, default: null },
+  emailVerificationAttempts: { type: Number, default: 0 },
+  emailVerificationSentAt: { type: Date, default: null },
   createdAt: { type: Date, default: Date.now },
 });
 
