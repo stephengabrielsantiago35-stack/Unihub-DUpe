@@ -257,3 +257,20 @@ html{scrollbar-gutter:stable}body{overflow-x:clip}.layout,.app-main{min-height:1
 :root[data-theme="dark"] .notice-item.is-read:hover{background:#1e2c42}
 :root[data-theme="dark"] .notice-state.is-new{background:#29446b;color:#bad4ff}
 :root[data-theme="dark"] .notice-state.is-read{background:#27354a;color:#a0abc0}
+.auth-theme-toggle{position:fixed;top:18px;right:20px;z-index:30;display:grid;width:42px;height:42px;place-items:center;border:1px solid var(--line);border-radius:50%;background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+:root[data-theme="dark"] .auth-theme-toggle{background:#1b2a40;border-color:#3d516d;color:#c2d8f8}
+:root[data-theme="dark"] .admin-tabs button{background:var(--surface);border-color:var(--line);color:var(--ink)}
+:root[data-theme="dark"] .admin-tabs button.active{background:var(--blue);border-color:var(--blue);color:#fff}
+:root[data-theme="dark"] .admin-role-badge{background:#203a60;color:#b8d4ff}
+:root[data-theme="dark"] .admin-list-head{border-color:var(--line)}
+:root[data-theme="dark"] .admin-delete{color:#ff929c}
+:root[data-theme="dark"] .admin-protected{color:#b1bdd1}
+:root[data-theme="dark"] .auth-foot a,
+:root[data-theme="dark"] .auth-link-button{color:#9cc4ff}
+:root[data-theme="dark"] .success-text{color:#76ddb3}
+:root[data-theme="dark"] .enable-audio{background:#24354c;color:var(--ink)}
+:root[data-theme="dark"] .student-privacy-note{color:var(--muted)}
+:root[data-theme="dark"] .calendar-day:disabled{color:#66748a}
+:root[data-theme="dark"] .notice-menu{background:var(--surface);border-color:var(--line)}
+:root[data-theme="dark"] ::selection{background:#31598b;color:#fff}
+@media(max-width:720px){.auth-theme-toggle{top:10px;right:10px;width:36px;height:36px}}

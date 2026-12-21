@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext.jsx";
 import Icon from "../components/Icon.jsx";
+import AuthThemeToggle from "../components/AuthThemeToggle.jsx";
 
 const initialForm = { name: "", email: "", password: "", university: "", course: "", yearOfStudy: "" };
 
@@ -61,7 +62,7 @@ export default function Register() {
     }
   };
 
-  return <div className="center"><div className="auth-shell">
+  return <div className="center"><AuthThemeToggle/><div className="auth-shell">
     <section className="auth-visual"><div className="auth-brand"><span className="auth-brand-mark"><Icon name="sparkle" size={20}/></span> UniHub</div><div className="auth-copy"><h1>Your campus.<br/><span>Your community.</span></h1><p>Create your account and find the people, events and resources that help you thrive at university.</p></div><small>Made for students, built for connection.</small></section>
     <section className="auth-form-wrap"><div className="auth-card">
       {awaitingCode ? <>
