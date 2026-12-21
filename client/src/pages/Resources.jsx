@@ -10,6 +10,7 @@ const resourceUrl = (value) => /^https?:\/\//i.test(value.trim()) ? value.trim()
 export default function Resources() {
   const { user } = useContext(AuthContext);
   const [items, setItems] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
   const [form, setForm] = useState(emptyForm);
   const [query, setQuery] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("");
@@ -18,22 +19,23 @@ export default function Resources() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const load = async () => {
+  const load = async (search = query, subject = subjectFilter) => {
     try {
-      const { data } = await api.get("/resources");
-      setItems(data);
+      const { data } = await api.get("/resources", { params: { search, subject } });
+      setItems(data.items || []);
+      setTotalCount(data.totalCount || 0);
       setError("");
     } catch {
       setError("Could not load resources.");
     }
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load(query, subjectFilter); }, 200);
+    return () => window.clearTimeout(timer);
+  }, [query, subjectFilter]);
 
   const subjects = [...new Set(items.map((item) => (item.subject || "").trim()).filter(Boolean))].sort();
-  const filtered = items.filter((item) => {
-    const text = `${item.title} ${item.subject} ${item.description}`.toLowerCase();
-    return text.includes(query.toLowerCase()) && (!subjectFilter || item.subject?.trim() === subjectFilter);
-  });
+  const filtered = items;
   const resetForm = () => { setForm(emptyForm); setEditingId(null); setShowForm(false); };
 
   const saveResource = async (event) => {
@@ -45,7 +47,7 @@ export default function Resources() {
       if (editingId) await api.patch(`/resources/${editingId}`, payload);
       else await api.post("/resources", payload);
       resetForm();
-      await load();
+      await load(query, subjectFilter);
     } catch (requestError) {
       setError(requestError.response?.data?.message || "Could not save this resource.");
     } finally {
@@ -66,7 +68,7 @@ export default function Resources() {
     try {
       await api.delete(`/resources/${resource._id}`);
       if (editingId === resource._id) resetForm();
-      setItems((current) => current.filter((item) => item._id !== resource._id));
+      await load(query, subjectFilter);
     } catch (requestError) {
       setError(requestError.response?.data?.message || "Could not delete this resource.");
     }
@@ -82,7 +84,7 @@ export default function Resources() {
       <label className="span-all">Description<textarea className="input" maxLength={2000} rows="3" placeholder="What will students find here?" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })}/></label>
       <div className="row span-all"><button className="btn" disabled={busy}>{busy ? "Saving..." : editingId ? "Save changes" : "Share resource"}</button><button className="btn btn-ghost" type="button" disabled={busy} onClick={resetForm}>Cancel</button></div>
     </form></section>}
-    <section className="card filters discussion-filters" role="search" aria-label="Filter resources"><label className="discussion-search-label">Search resources<input className="input search-inline" aria-label="Search resources" placeholder="Search resources..." value={query} onChange={(event) => setQuery(event.target.value)}/></label><label>Subject<select className="input search-inline" aria-label="Filter by subject" value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)}><option value="">All subjects</option>{subjects.map((subject) => <option key={subject}>{subject}</option>)}</select></label><span className="muted">{filtered.length} {filtered.length === 1 ? "resource" : "resources"}</span></section>
+    <section className="card filters discussion-filters" role="search" aria-label="Filter resources"><label className="discussion-search-label">Search resources<input className="input search-inline" aria-label="Search resources" placeholder="Search resources..." value={query} onChange={(event) => setQuery(event.target.value)}/></label><label>Subject<select className="input search-inline" aria-label="Filter by subject" value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)}><option value="">All subjects</option>{subjects.map((subject) => <option key={subject}>{subject}</option>)}</select></label><span className="muted">{totalCount} {totalCount === 1 ? "resource" : "resources"}</span></section>
     <div className="grid">{filtered.length === 0 ? <div className="empty"><div className="icon"><Icon name="resources" size={28}/></div><p>No resources found. Share the first one with your classmates.</p></div> : filtered.map((resource) => <article key={resource._id} className="item resource-card">
       <div className="resource-card-header"><div className="resource-icon"><Icon name="book"/></div>{resource.uploadedBy?._id === user?._id && <div className="discussion-owner-actions actions"><button className="icon-button" type="button" aria-label={`Edit ${resource.title}`} title="Edit resource" onClick={() => startEdit(resource)}><Icon name="edit" size={17}/></button><button className="icon-button discussion-delete" type="button" aria-label={`Delete ${resource.title}`} title="Delete resource" onClick={() => removeResource(resource)}><Icon name="trash" size={17}/></button></div>}</div>
       <span className="group-subject">{resource.subject || "Learning resource"}</span><h3>{resource.title}</h3><p className="muted2 resource-description">{resource.description || "No description provided."}</p><div className="resource-footer"><span className="muted">Shared by {resource.uploadedBy?.name || "a student"}</span><a className="btn btn-sm btn-ghost" href={resource.url} target="_blank" rel="noopener noreferrer">Open resource <Icon name="arrow" size={15}/></a></div>

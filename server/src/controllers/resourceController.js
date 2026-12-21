@@ -11,7 +11,24 @@ const normalizeUrl = (value) => {
 };
 const validOptionalText = (value, max) => value === undefined || (typeof value === "string" && value.trim().length <= max);
 
-export const listResources = async (_req, res) => res.json(await Resource.find().populate("uploadedBy", "name avatarUrl").sort("-createdAt"));
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export const listResources = async (req, res) => {
+  const search = String(req.query.search || "").trim().slice(0, 100);
+  const subject = String(req.query.subject || "").trim().slice(0, 100);
+  const filter = {};
+  if (search) {
+    const expression = new RegExp(escapeRegex(search), "i");
+    filter.$or = [{ title: expression }, { subject: expression }, { description: expression }];
+  }
+  if (subject) filter.subject = subject;
+
+  const [items, totalCount] = await Promise.all([
+    Resource.find(filter).populate("uploadedBy", "name avatarUrl").sort("-createdAt").lean(),
+    Resource.countDocuments(filter),
+  ]);
+  res.json({ items, totalCount });
+};
 
 export const createResource = async (req, res) => {
   const { title, description = "", url, subject = "" } = req.body || {};

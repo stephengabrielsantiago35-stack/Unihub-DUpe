@@ -4,7 +4,24 @@ const populatePost = (query) => query.populate("author", "name avatarUrl").popul
 const cleanTags = (tags) => Array.isArray(tags) ? [...new Set(tags.filter((tag) => typeof tag === "string").map((tag) => tag.trim()).filter(Boolean))].slice(0, 12) : [];
 const validText = (value, max) => typeof value === "string" && value.trim().length > 0 && value.trim().length <= max;
 
-export const listPosts = async (_req, res) => res.json(await populatePost(Post.find()).sort("-createdAt"));
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export const listPosts = async (req, res) => {
+  const search = String(req.query.search || "").trim().slice(0, 100);
+  const category = String(req.query.category || "").trim().slice(0, 60);
+  const filter = {};
+  if (search) {
+    const expression = new RegExp(escapeRegex(search), "i");
+    filter.$or = [{ title: expression }, { body: expression }, { tags: expression }, { category: expression }];
+  }
+  if (category) filter.category = category;
+
+  const [items, totalCount] = await Promise.all([
+    Post.find(filter).sort("-createdAt").populate("author", "name avatarUrl").populate("replies.author", "name avatarUrl").lean(),
+    Post.countDocuments(filter),
+  ]);
+  res.json({ items: items.map((post) => ({ ...post, replyCount: post.replies?.length || 0 })), totalCount });
+};
 
 export const createPost = async (req, res) => {
   const { title, body, tags, category = "General" } = req.body || {};
