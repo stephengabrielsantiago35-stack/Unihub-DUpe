@@ -543,7 +543,8 @@ export default function Assignments() {
         .assignment-editor header { display: flex; justify-content: space-between; gap: 16px; }
         .assignment-editor .btn { line-height: 1.2; font-size: 15px; justify-content: center; }
         .assignment-editor .editor-toggle {
-          align-self: stretch; scroll-margin-top: 16px;
+          align-self: center; min-height: 38px; padding: 8px 11px; gap: 7px;
+          font-size: 13px; scroll-margin-top: 16px;
           transition: border-radius 320ms ease, background 150ms;
         }
         .assignment-editor .editor-toggle[aria-expanded=true] { border-radius: 20px 20px 0 0; }
@@ -745,4 +746,5 @@ export default function Assignments() {
     </>
   );
 }
+
 
