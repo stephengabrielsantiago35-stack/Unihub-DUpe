@@ -49,3 +49,31 @@
 .ethan-board .resource-card .resource-footer .btn{flex:0 0 auto}
 @media(max-width:980px){.ethan-board .heading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px}.ethan-board .heading>div:first-child{grid-column:1/-1}}
 @media(max-width:600px){.ethan-board .heading{grid-template-columns:minmax(0,1fr)}.ethan-board .heading>div:first-child{grid-column:auto}.ethan-board .heading>.btn{justify-self:start}.ethan-board .resources-form{grid-template-columns:minmax(0,1fr)}.ethan-board-resources .resources-form .span-all{grid-column:auto}.ethan-board .discussion-filters{max-width:none}.ethan-board .discussion-filters>label{flex-basis:100%}.ethan-board .discussion-filters>.muted{align-self:flex-start}.ethan-board .post-card{padding:14px}.ethan-board .resource-card .resource-footer{align-items:flex-start;flex-direction:column}.ethan-board .resource-card .resource-footer .muted{max-width:100%}.ethan-board .grid>.resource-card{padding-bottom:82px}}
+
+/* Keep Ethan's white-card styling legible when UniHub is in dark mode. */
+:root[data-theme="dark"] .ethan-board .card.form-card,
+:root[data-theme="dark"] .ethan-board .card.filters,
+:root[data-theme="dark"] .ethan-board .card.post-card,
+:root[data-theme="dark"] .ethan-board .grid>.resource-card{background:var(--surface);border-color:var(--line);color:var(--ink)}
+:root[data-theme="dark"] .ethan-board .discussion-filters>label{color:#c2cde0}
+:root[data-theme="dark"] .ethan-board .discussion-filters .input,
+:root[data-theme="dark"] .ethan-board .resources-form .input,
+:root[data-theme="dark"] .ethan-board .form-grid .input{background:#111c2e;border-color:#344158;color:var(--ink)}
+:root[data-theme="dark"] .ethan-board .discussion-filters .input::placeholder,
+:root[data-theme="dark"] .ethan-board .form-grid .input::placeholder{color:#8794aa}
+:root[data-theme="dark"] .ethan-board .resource-card h3{color:#8cbaff}
+:root[data-theme="dark"] .ethan-board .discussion-category,
+:root[data-theme="dark"] .ethan-board .tag-row .badge{background:#203a60;color:#a8caff}
+:root[data-theme="dark"] .ethan-board .discussion-owner-actions .icon-button{color:#c2cde0}
+:root[data-theme="dark"] .ethan-board .discussion-owner-actions .icon-button:hover{background:#253750;color:#a8caff}
+:root[data-theme="dark"] .ethan-board .discussion-owner-actions .discussion-delete{color:#ff929c}
+:root[data-theme="dark"] .ethan-board .discussion-owner-actions .discussion-delete:hover{background:#472b37;color:#ffb0b7}
+:root[data-theme="dark"] .ethan-board .post-actions{border-color:var(--line);color:#a0abc0}
+:root[data-theme="dark"] .ethan-board .post-action{color:#a0abc0}
+:root[data-theme="dark"] .ethan-board .post-action:hover{color:#a8caff}
+:root[data-theme="dark"] .ethan-board .post-action.liked{color:#ff91aa}
+:root[data-theme="dark"] .ethan-board .reply-item{background:#1e2c42;color:var(--ink)}
+:root[data-theme="dark"] .ethan-board .reply-form>.input{background:#111c2e;border-color:#344158;color:var(--ink)}
+:root[data-theme="dark"] .ethan-board .resource-footer .btn-ghost{background:#1b2a40;border-color:#3d516d;color:#a8caff}
+:root[data-theme="dark"] .ethan-board .btn-ghost{background:#1b2a40;border-color:#3d516d;color:#a8caff}
+:root[data-theme="dark"] .ethan-board .kicker{color:#8cbaff}
