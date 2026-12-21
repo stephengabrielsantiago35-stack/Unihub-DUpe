@@ -95,6 +95,29 @@ io.use(async (socket, next) => {
 
 const participants = new Map();
 const sfuPublications = new Map();
+const directCalls = new Map();
+const usersInDirectCalls = new Map();
+const directCallTimers = new Map();
+function finishDirectCall(callId, reason = "ended", sourceSocketId = null) {
+  const call = directCalls.get(callId);
+  if (!call) return;
+  directCalls.delete(callId);
+  usersInDirectCalls.delete(call.callerId);
+  usersInDirectCalls.delete(call.calleeId);
+  clearTimeout(directCallTimers.get(callId));
+  directCallTimers.delete(callId);
+  const event = reason === "declined" ? "direct-call:declined" : reason === "missed" ? "direct-call:missed" : "direct-call:ended";
+  const payload = { callId, reason };
+  if (sourceSocketId === call.callerSocketId) {
+    if (call.calleeSocketId) io.to(call.calleeSocketId).emit(event, payload);
+    else io.to(`user:${call.calleeId}`).emit("direct-call:ended", payload);
+  } else if (sourceSocketId === call.calleeSocketId) {
+    io.to(call.callerSocketId).emit(event, payload);
+  } else {
+    io.to(call.callerSocketId).emit(event, payload);
+    io.to(`user:${call.calleeId}`).emit("direct-call:ended", payload);
+  }
+}
 async function sfuRequest(path, body, method = "POST") {
   if (!process.env.SFU_APP_ID || !process.env.SFU_APP_SECRET) throw new Error("Cloudflare Realtime SFU is not configured.");
   const response = await fetch(`https://rtc.live.cloudflare.com/v1/apps/${process.env.SFU_APP_ID}${path}`, { method, headers: { Authorization: `Bearer ${process.env.SFU_APP_SECRET}`, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(15000) });
@@ -104,6 +127,51 @@ async function sfuRequest(path, body, method = "POST") {
 }
 async function createSfuSession() { const data = await sfuRequest("/sessions/new"); if (!data.sessionId) throw new Error("Cloudflare did not return an SFU session."); return data.sessionId; }
 io.on("connection", socket => {
+  socket.on("direct-call:invite", async ({ to } = {}, reply = () => {}) => {
+    const calleeId = String(to || "");
+    if (!/^[a-f\d]{24}$/i.test(calleeId) || calleeId === socket.user.id) return reply({ error: "Choose another UniHub student to call." });
+    if (usersInDirectCalls.has(socket.user.id)) return reply({ error: "You are already in a call." });
+    if (usersInDirectCalls.has(calleeId)) return reply({ error: "That student is already in a call." });
+    try {
+      const callee = await User.findById(calleeId).select("name avatarUrl");
+      if (!callee) return reply({ error: "That student account could not be found." });
+      const callId = crypto.randomUUID();
+      const call = { id: callId, callerId: socket.user.id, calleeId, callerSocketId: socket.id, calleeSocketId: null, state: "ringing" };
+      directCalls.set(callId, call);
+      usersInDirectCalls.set(call.callerId, callId);
+      usersInDirectCalls.set(call.calleeId, callId);
+      directCallTimers.set(callId, setTimeout(() => finishDirectCall(callId, "missed"), 35_000));
+      reply({ callId });
+      io.to(`user:${calleeId}`).emit("direct-call:incoming", { callId, caller: socket.user });
+    } catch { reply({ error: "Could not start the call." }); }
+  });
+  socket.on("direct-call:accept", ({ callId } = {}, reply = () => {}) => {
+    const call = directCalls.get(callId);
+    if (!call || call.calleeId !== socket.user.id || call.state !== "ringing") return reply({ error: "This call is no longer available." });
+    call.calleeSocketId = socket.id;
+    call.state = "active";
+    clearTimeout(directCallTimers.get(callId));
+    directCallTimers.delete(callId);
+    reply({ ok: true });
+    io.to(call.callerSocketId).emit("direct-call:accepted", { callId, peer: socket.user });
+  });
+  socket.on("direct-call:decline", ({ callId } = {}) => {
+    const call = directCalls.get(callId);
+    if (call?.calleeId === socket.user.id && call.state === "ringing") finishDirectCall(callId, "declined", socket.id);
+  });
+  socket.on("direct-call:signal", ({ callId, signal } = {}) => {
+    const call = directCalls.get(callId);
+    if (!call || call.state !== "active" || !signal || typeof signal.type !== "string") return;
+    const isCaller = call.callerId === socket.user.id && call.callerSocketId === socket.id;
+    const isCallee = call.calleeId === socket.user.id && call.calleeSocketId === socket.id;
+    if (!isCaller && !isCallee) return;
+    const targetSocketId = isCaller ? call.calleeSocketId : call.callerSocketId;
+    io.to(targetSocketId).emit("direct-call:signal", { callId, from: socket.user.id, signal });
+  });
+  socket.on("direct-call:hangup", ({ callId } = {}) => {
+    const call = directCalls.get(callId);
+    if (call && (call.callerSocketId === socket.id || call.calleeSocketId === socket.id)) finishDirectCall(callId, "ended", socket.id);
+  });
   socket.on("meeting:join", async ({ meetingId }, reply = () => {}) => {
     try {
       const group = await StudyGroup.findOne({ "meeting.id": meetingId, "meeting.active": true }).populate("members", "name avatarUrl");
@@ -209,7 +277,12 @@ io.on("connection", socket => {
   socket.on("participant:media", state => { if (socket.data.meetingId) socket.to(socket.data.meetingId).emit("participant:media", { userId: socket.user.id, muted: !state?.audio, cameraOff: !state?.video }); });
   socket.on("meeting:remove", async ({ userId }) => { const room = socket.data.meetingId; const group = await StudyGroup.findById(socket.data.groupId); if (!room || !group || group.meeting.host.toString() !== socket.user.id) return; const target = [...(participants.get(room)?.values() || [])].find(person => person.userId === userId); if (target) io.to(target.socketId).emit("meeting:removed"); });
   socket.on("meeting:leave", () => leaveSocket(socket));
-  socket.on("disconnect", () => leaveSocket(socket));
+  socket.on("disconnect", () => {
+    leaveSocket(socket);
+    const callId = usersInDirectCalls.get(socket.user.id);
+    const call = directCalls.get(callId);
+    if (call && (call.callerSocketId === socket.id || call.calleeSocketId === socket.id)) finishDirectCall(callId, "ended", socket.id);
+  });
 });
 function leaveSocket(socket) {
   const room = socket.data.meetingId;

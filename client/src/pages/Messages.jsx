@@ -4,11 +4,13 @@ import api from "../api/axios.js";
 import { AuthContext } from "../context/AuthContext.jsx";
 import Avatar from "../components/Avatar.jsx";
 import Icon from "../components/Icon.jsx";
+import { useDirectCall } from "../context/DirectCallContext.jsx";
 
 export default function Messages() {
   const { studentId } = useParams();
   const navigate = useNavigate();
   const { user } = React.useContext(AuthContext);
+  const { connected: callConnected, startCall } = useDirectCall();
   const [conversations, setConversations] = useState([]);
   const [student, setStudent] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -57,7 +59,7 @@ export default function Messages() {
   };
 
   return <>
-    <div className="page-header"><div><div className="eyebrow">Private conversations</div><h1>Messages</h1><p className="subtitle">Message other students directly. New messages appear automatically.</p></div><Link className="btn btn-ghost" to="/students"><Icon name="students" size={16}/> Find students</Link></div>
+    <div className="page-header"><div><div className="eyebrow">Private conversations</div><h1>Messages</h1><p className="subtitle">Message other students directly. New messages appear automatically.</p></div><div className="messages-header-actions">{studentId&&student&&<button className="btn" onClick={()=>startCall(student)} disabled={!callConnected}><Icon name="camera" size={17}/>{callConnected?"Video call":"Connecting..."}</button>}<Link className="btn btn-ghost" to="/students"><Icon name="students" size={16}/> Find students</Link></div></div>
     {error && <p className="error-text" role="alert">{error}</p>}
     <section className="messages-layout">
       <aside className={`conversation-list${studentId ? " conversation-list-mobile-hidden" : ""}`}><div className="panel-heading"><h2>Conversations</h2></div>{conversations.length ? conversations.map(item => <Link className={`conversation-link${item.student._id === studentId ? " active" : ""}`} to={`/messages/${item.student._id}`} key={item.student._id}><Avatar user={item.student}/><span className="conversation-copy"><strong>{item.student.name}</strong><small>{item.lastMessage?.body || "Start a conversation"}</small></span>{item.unreadCount > 0 && <i className="unread-badge">{item.unreadCount}</i>}</Link>) : <p className="conversation-empty">Your conversations will appear here. Visit Students to start one.</p>}</aside>
