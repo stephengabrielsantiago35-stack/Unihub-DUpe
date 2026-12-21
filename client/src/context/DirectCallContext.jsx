@@ -144,6 +144,46 @@ export function DirectCallProvider({ children }) {
   const [notice, setNotice] = useState("");
   const [signals, setSignals] = useState([]);
   const noticeTimer = useRef(null);
+  const ringing = Boolean((incomingCall && !call) || (call && !call.accepted));
+  useEffect(() => {
+    if (!ringing) return undefined;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return undefined;
+    const audio = new AudioContextClass();
+    const activeOscillators = new Set();
+    let interval;
+    const play = () => {
+      if (audio.state !== "running") return;
+      const start = audio.currentTime;
+      [[0, 740], [0.2, 587], [0.48, 740]].forEach(([offset, frequency]) => {
+        const oscillator = audio.createOscillator();
+        const volume = audio.createGain();
+        oscillator.type = "sine";
+        oscillator.frequency.value = frequency;
+        volume.gain.setValueAtTime(0.0001, start + offset);
+        volume.gain.exponentialRampToValueAtTime(0.075, start + offset + 0.025);
+        volume.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.16);
+        oscillator.connect(volume);
+        volume.connect(audio.destination);
+        oscillator.onended = () => { activeOscillators.delete(oscillator); oscillator.disconnect(); volume.disconnect(); };
+        activeOscillators.add(oscillator);
+        oscillator.start(start + offset);
+        oscillator.stop(start + offset + 0.18);
+      });
+    };
+    const unlockAndPlay = () => { void audio.resume().then(play).catch(() => {}); };
+    unlockAndPlay();
+    interval = window.setInterval(play, 2400);
+    window.addEventListener("pointerdown", unlockAndPlay);
+    window.addEventListener("keydown", unlockAndPlay);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("pointerdown", unlockAndPlay);
+      window.removeEventListener("keydown", unlockAndPlay);
+      activeOscillators.forEach(oscillator => { try { oscillator.stop(); } catch {} });
+      void audio.close().catch(() => {});
+    };
+  }, [ringing]);
   useEffect(() => {
     if (!user?._id) return undefined;
     const socketUrl = import.meta.env.VITE_SOCKET_URL || (api.defaults.baseURL.startsWith("http") ? api.defaults.baseURL.replace(/\/api\/?$/, "") : window.location.origin);
