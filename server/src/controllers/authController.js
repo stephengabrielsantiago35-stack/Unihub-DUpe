@@ -1,6 +1,13 @@
 ﻿import User from "../models/User.js";
 import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
 import crypto from "node:crypto";
+import Assignment from "../models/Assignment.js";
+import DirectMessage from "../models/DirectMessage.js";
+import Event from "../models/Event.js";
+import Post from "../models/Post.js";
+import Resource from "../models/Resource.js";
+import StudyGroup from "../models/StudyGroup.js";
 const sign=id=>jwt.sign({id},process.env.JWT_SECRET,{expiresIn:"7d"});
 const publicUser=user=>({_id:user._id,name:user.name,email:user.email,university:user.university||"",course:user.course||"",yearOfStudy:user.yearOfStudy||"",avatarUrl:user.avatarUrl||""});
 const clientUrl=()=>(process.env.CLIENT_URL||(process.env.RENDER?"https://unihub-dupe.pages.dev":"http://localhost:5173")).split(",")[0].trim();
@@ -69,4 +76,36 @@ export const login=async(req,res)=>{try{const{email,password}=req.body||{};const
 export const me=async(req,res)=>{const u=await User.findById(req.user.id).select("-password");if(!u)return res.status(404).json({message:"Account not found."});res.json(publicUser(u))};
 export const startOAuth=provider=>(req,res)=>{const config=provider==="google"?{id:process.env.GOOGLE_CLIENT_ID,scope:"openid email profile",url:"https://accounts.google.com/o/oauth2/v2/auth"}:{id:process.env.MICROSOFT_CLIENT_ID,scope:"openid profile email User.Read",url:"https://login.microsoftonline.com/common/oauth2/v2.0/authorize"};if(!config.id||!process.env.JWT_SECRET)return oauthError(res,`${provider} sign-in is not configured on the server.`);const state=jwt.sign({provider,nonce:crypto.randomUUID()},process.env.JWT_SECRET,{expiresIn:"10m"});res.setHeader("Set-Cookie",`${stateCookie}=${state}; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=600${process.env.NODE_ENV==="production"?"; Secure":""}`);const callback=`${serverUrl()}/api/auth/${provider}/callback`;const url=new URL(config.url);url.search=new URLSearchParams({client_id:config.id,redirect_uri:callback,response_type:"code",scope:config.scope,state,prompt:"select_account"}).toString();res.redirect(url.toString())};
 export const updateProfile=async(req,res)=>{try{const{name,university="",course="",yearOfStudy=""}=req.body;if(!name?.trim())return res.status(400).json({message:"Name is required."});const user=await User.findByIdAndUpdate(req.user.id,{name:name.trim(),university,course,yearOfStudy},{new:true,runValidators:true}).select("-password");if(!user)return res.status(404).json({message:"Account not found."});res.json(publicUser(user))}catch(e){res.status(500).json({message:e.message})}};
+export const deleteAccount=async(req,res)=>{
+  if(req.body?.confirmation!=="DELETE")return res.status(400).json({message:'Type DELETE to confirm account removal.'});
+  const accountId=new mongoose.Types.ObjectId(req.user.id);
+  const session=await mongoose.startSession();
+  try{
+    await session.withTransaction(async()=>{
+      const groups=await StudyGroup.find({$or:[{owner:accountId},{members:accountId}]}).session(session);
+      for(const group of groups){
+        const remainingMembers=group.members.filter(member=>member.toString()!==accountId.toString());
+        if(group.owner.toString()===accountId.toString()){
+          if(remainingMembers.length===0){await StudyGroup.deleteOne({_id:group._id}).session(session);continue;}
+          group.owner=remainingMembers[0];
+          if(group.meeting?.host?.toString()===accountId.toString())group.meeting.host=remainingMembers[0];
+          for(const planned of group.sessions){if(planned.createdBy?.toString()===accountId.toString())planned.createdBy=remainingMembers[0];}
+        }
+        group.members=remainingMembers;
+        await group.save({session});
+      }
+      await Assignment.deleteMany({owner:accountId}).session(session);
+      await DirectMessage.deleteMany({$or:[{sender:accountId},{recipient:accountId}]}).session(session);
+      await Event.deleteMany({createdBy:accountId}).session(session);
+      await Event.updateMany({attendees:accountId},{$pull:{attendees:accountId}}).session(session);
+      await Post.deleteMany({author:accountId}).session(session);
+      await Post.updateMany({likes:accountId},{$pull:{likes:accountId}}).session(session);
+      await Post.updateMany({"replies.author":accountId},{$pull:{replies:{author:accountId}}}).session(session);
+      await Resource.deleteMany({uploadedBy:accountId}).session(session);
+      await User.deleteOne({_id:accountId}).session(session);
+    });
+  }finally{await session.endSession();}
+  req.app.get("io")?.in(`user:${accountId.toString()}`).disconnectSockets(true);
+  res.json({message:"Your account and associated personal data have been deleted."});
+};
 export const finishOAuth=provider=>(req,res)=>{(async()=>{const state=req.query.state,cookie=cookieValue(req);clearState(res);if(!state||!cookie||state!==cookie)throw new Error("Sign-in session expired. Please try again.");const payload=jwt.verify(state,process.env.JWT_SECRET);if(payload.provider!==provider)throw new Error("Invalid sign-in provider.");const code=req.query.code;if(!code)throw new Error("The identity provider did not return an authorization code.");let profile={};if(provider==="google"){const body=new URLSearchParams({code,client_id:process.env.GOOGLE_CLIENT_ID,client_secret:process.env.GOOGLE_CLIENT_SECRET,redirect_uri:`${serverUrl()}/api/auth/google/callback`,grant_type:"authorization_code"});const tokenResponse=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body});const tokens=await tokenResponse.json();if(!tokenResponse.ok)throw new Error("Google could not complete sign-in.");const response=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:`Bearer ${tokens.access_token}`}});profile=await response.json();if(!response.ok||!profile.email||!profile.email_verified)throw new Error("Google did not provide a verified email address.");}else{const body=new URLSearchParams({client_id:process.env.MICROSOFT_CLIENT_ID,client_secret:process.env.MICROSOFT_CLIENT_SECRET,code,redirect_uri:`${serverUrl()}/api/auth/microsoft/callback`,grant_type:"authorization_code",scope:"openid profile email User.Read"});const tokenResponse=await fetch("https://login.microsoftonline.com/common/oauth2/v2.0/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body});const tokens=await tokenResponse.json();if(!tokenResponse.ok)throw new Error("Microsoft could not complete sign-in.");const response=await fetch("https://graph.microsoft.com/v1.0/me?$select=displayName,mail,userPrincipalName",{headers:{Authorization:`Bearer ${tokens.access_token}`}});profile=await response.json();if(!response.ok||!(profile.mail||profile.userPrincipalName))throw new Error("Microsoft did not provide an email address.");const photoResponse=await fetch("https://graph.microsoft.com/v1.0/me/photo/$value",{headers:{Authorization:`Bearer ${tokens.access_token}`}});if(photoResponse.ok){const imageBuffer=Buffer.from(await photoResponse.arrayBuffer());const contentType=photoResponse.headers.get("content-type")||"image/jpeg";profile.picture=`data:${contentType};base64,${imageBuffer.toString("base64")}`;}}const email=(profile.email||profile.mail||profile.userPrincipalName).toLowerCase();let user=await User.findOne({email});if(!user){user=await User.create({name:profile.name||profile.displayName||email.split("@")[0],email,password:crypto.randomBytes(32).toString("hex"),avatarUrl:profile.picture||""})}else if(profile.picture&&user.avatarUrl!==profile.picture){user.avatarUrl=profile.picture;await user.save()}res.redirect(`${clientUrl()}/oauth/callback?token=${encodeURIComponent(sign(user._id))}`)})().catch(error=>oauthError(res,error.message||"Sign-in failed. Please try again."))};

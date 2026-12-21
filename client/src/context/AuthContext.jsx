@@ -8,5 +8,6 @@ const verifyEmail=async(email,code)=>{const{data}=await api.post("/auth/verify-e
 const resendEmailCode=async email=>(await api.post("/auth/resend-email-code",{email})).data;
 const completeOAuth=async token=>{localStorage.setItem("token",token);try{const{data}=await api.get("/auth/me");setUser(data)}catch(e){localStorage.removeItem("token");throw e}};
 const updateProfile=async payload=>{const{data}=await api.put("/auth/me",payload);setUser(data)};
+const deleteAccount=async()=>{await api.delete("/auth/me",{data:{confirmation:"DELETE"}});localStorage.removeItem("token");setUser(null)};
 const logout=()=>{localStorage.removeItem("token");setUser(null)};
-return <AuthContext.Provider value={{user,loading,login,register,verifyEmail,resendEmailCode,completeOAuth,updateProfile,logout}}>{children}</AuthContext.Provider>}
+return <AuthContext.Provider value={{user,loading,login,register,verifyEmail,resendEmailCode,completeOAuth,updateProfile,deleteAccount,logout}}>{children}</AuthContext.Provider>}
