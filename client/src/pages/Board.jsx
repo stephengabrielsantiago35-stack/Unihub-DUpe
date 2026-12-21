@@ -3,6 +3,7 @@ import api from "../api/axios.js";
 import { AuthContext } from "../context/AuthContext.jsx";
 import Avatar from "../components/Avatar.jsx";
 import Icon from "../components/Icon.jsx";
+import "./DiscussionResources.css";
 
 const emptyForm = { title: "", body: "", tags: "", category: "General" };
 const categories = ["General", "Announcements", "Help"];
@@ -99,27 +100,27 @@ export default function Board() {
     }
   };
 
-  return <>
-    <div className="page-header"><div><div className="eyebrow">Learn together</div><h1>Discussion Board</h1><p className="subtitle">Share ideas, ask questions and discuss topics with your community.</p></div><button type="button" className="btn" onClick={() => { if (showForm) resetForm(); else setShowForm(true); }}><Icon name="plus" size={16}/>{showForm ? "Close form" : "New post"}</button></div>
+  return <div className="board ethan-board ethan-board-discussion">
+    <div className="page-header heading"><div><div className="kicker">Learn together</div><h1>Discussion Board</h1><p className="subtitle">Share ideas, ask questions and discuss topics with your community.</p></div><button type="button" className="btn primary-button" onClick={() => { if (showForm) resetForm(); else setShowForm(true); }}><Icon name="plus" size={16}/>{showForm ? "Close form" : "New post"}</button></div>
     {error && <p className="error-text" role="alert">{error}</p>}
-    {showForm && <section className="card"><h3>{editingId ? "Edit discussion" : "Start a discussion"}</h3><form className="form-grid" onSubmit={savePost}>
+    {showForm && <section className="card form-card"><h3>{editingId ? "Edit post" : "New post"}</h3><form className="form-grid" onSubmit={savePost}>
       <label>Post title<input className="input" maxLength={180} required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="What would you like to discuss?"/></label>
       <label>Category<select className="input" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
       <label className="span-all">Description<textarea className="input" rows="4" maxLength={5000} required value={form.body} onChange={(event) => setForm({ ...form, body: event.target.value })} placeholder="Add details or ask a question..."/></label>
       <label className="span-all">Tags<input className="input" value={form.tags} onChange={(event) => setForm({ ...form, tags: event.target.value })} placeholder="Comma-separated, optional"/></label>
       <div className="row span-all"><button className="btn" disabled={busy}>{busy ? "Saving..." : editingId ? "Save changes" : "Publish post"}</button><button className="btn btn-ghost" type="button" disabled={busy} onClick={resetForm}>Cancel</button></div>
     </form></section>}
-    <section className="panel discussion-filters" role="search" aria-label="Filter discussions"><input className="input search-inline" aria-label="Search discussions" placeholder="Search discussions..." value={query} onChange={(event) => setQuery(event.target.value)}/><select className="input search-inline" aria-label="Filter by category" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}><option value="">All categories</option>{availableCategories.map((category) => <option key={category}>{category}</option>)}</select><span className="muted">{filtered.length} {filtered.length === 1 ? "post" : "posts"}</span></section>
+    <section className="card filters discussion-filters" role="search" aria-label="Filter discussions"><label className="discussion-search-label">Search posts<input className="input search-inline" aria-label="Search discussions" placeholder="Search discussions..." value={query} onChange={(event) => setQuery(event.target.value)}/></label><label>Category<select className="input search-inline" aria-label="Filter by category" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}><option value="">All categories</option>{availableCategories.map((category) => <option key={category}>{category}</option>)}</select></label><span className="muted">{filtered.length} {filtered.length === 1 ? "post" : "posts"}</span></section>
     {filtered.length === 0 ? <div className="empty"><div className="icon"><Icon name="board" size={28}/></div><p>No discussions found.</p></div> : filtered.map((post) => {
       const isAuthor = post.author?._id === user?._id;
       const isLiked = (post.likes || []).some((item) => (typeof item === "string" ? item : item._id) === user?._id);
-      return <article className="post-card" key={post._id}>
-        <div className="discussion-post-top"><div className="post-author"><Avatar user={post.author}/><div><strong>{post.author?.name || "UniHub student"}</strong><small><time dateTime={post.createdAt}>{new Date(post.createdAt).toLocaleString()}</time></small></div></div>{isAuthor && <div className="discussion-owner-actions"><button className="icon-button" type="button" aria-label={`Edit ${post.title}`} title="Edit post" onClick={() => startEdit(post)}><Icon name="edit" size={17}/></button><button className="icon-button discussion-delete" type="button" aria-label={`Delete ${post.title}`} title="Delete post" onClick={() => removePost(post)}><Icon name="trash" size={17}/></button></div>}</div>
+      return <article className="card post-card" key={post._id}>
+        <div className="discussion-post-top"><div className="post-author author"><Avatar user={post.author}/><div><strong>{post.author?.name || "UniHub student"}</strong><small><time dateTime={post.createdAt}>{new Date(post.createdAt).toLocaleString()}</time></small></div></div>{isAuthor && <div className="discussion-owner-actions actions"><button className="icon-button" type="button" aria-label={`Edit ${post.title}`} title="Edit post" onClick={() => startEdit(post)}><Icon name="edit" size={17}/></button><button className="icon-button discussion-delete" type="button" aria-label={`Delete ${post.title}`} title="Delete post" onClick={() => removePost(post)}><Icon name="trash" size={17}/></button></div>}</div>
         <span className="badge discussion-category">{post.category || "General"}</span><h3>{post.title}</h3><p className="discussion-body">{post.body}</p>{post.tags?.length > 0 && <div className="tag-row">{post.tags.map((tag) => <span className="badge" key={tag}>#{tag}</span>)}</div>}
         <div className="post-actions"><button className={`post-action${isLiked ? " liked" : ""}`} type="button" onClick={() => like(post._id)}><Icon name="heart" size={16}/> {post.likes?.length || 0} likes</button><span><Icon name="reply" size={16}/> {post.replies?.length || 0} replies</span></div>
         {post.replies?.map((item, index) => <div className="reply-item" key={item._id || `${post._id}-${index}`}><strong>{item.author?.name || "Student"}</strong><span>{item.body}</span></div>)}
         <form className="row reply-form" onSubmit={(event) => replyTo(event, post._id)}><input className="input" aria-label={`Reply to ${post.title}`} maxLength={2000} placeholder="Write a reply..." value={reply[post._id] || ""} onChange={(event) => setReply({ ...reply, [post._id]: event.target.value })}/><button className="btn btn-sm" disabled={busy || !reply[post._id]?.trim()}>Reply</button></form>
       </article>;
     })}
-  </>;
+  </div>;
 }

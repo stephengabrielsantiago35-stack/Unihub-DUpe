@@ -1,0 +1,51 @@
+/* Ethan's discussion and resource visual treatment, scoped to these pages. */
+.ethan-board{font-family:'DM Sans',Inter,system-ui,-apple-system,sans-serif;font-size:14px;line-height:1.5;letter-spacing:normal}
+.content:has(.ethan-board){max-width:1400px}
+.ethan-board .heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:28px}
+.ethan-board .heading h1{font-family:inherit;font-size:27px;font-weight:800;line-height:1.2;letter-spacing:-.9px}
+.ethan-board .heading .subtitle{font-size:13px;font-weight:400}
+.ethan-board .kicker{margin:0 0 4px;color:#1464e5;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.ethan-board .btn.primary-button{min-height:40px;padding:0 16px;border-radius:11px;background:#1464e5;font-size:12px;font-weight:700;line-height:1.2;gap:8px}
+.ethan-board .btn.primary-button:hover{background:#0f56ca}
+.ethan-board .card.form-card,.ethan-board .card.filters,.ethan-board .card.post-card{background:#fff;border-color:#e7ebf3;border-radius:14px}
+.ethan-board .card.form-card h3{font-size:16px;font-weight:700}
+.ethan-board .input{font-size:14px}
+.ethan-board .discussion-filters{display:flex;align-items:flex-end;justify-content:flex-start;flex-wrap:wrap;gap:12px;max-width:620px;padding:12px}
+.ethan-board .discussion-filters>label{display:grid;flex:1 1 180px;min-width:0;gap:5px;color:#46536a;font-size:11px;font-weight:700}
+.ethan-board .discussion-filters .input{min-width:0;margin:0}
+.ethan-board .discussion-filters>.muted{flex:0 0 auto;align-self:center}
+.ethan-board .post-card{padding:18px;margin-bottom:13px}
+.ethan-board .post-author{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+.ethan-board .post-author strong,.ethan-board .reply-item{font-size:12px}
+.ethan-board .post-author small{display:block;color:var(--muted);font-size:10px}
+.ethan-board .discussion-post-top{align-items:flex-start}
+.ethan-board .discussion-owner-actions{display:flex;flex-shrink:0;gap:4px;margin-left:auto}
+.ethan-board .discussion-owner-actions .icon-button{display:grid;width:34px;height:34px;place-items:center;padding:0;border:0;background:transparent;color:#35445c}
+.ethan-board .discussion-owner-actions .icon-button:hover{border-radius:8px;background:#edf3fc;color:#1464e5}
+.ethan-board .discussion-owner-actions .discussion-delete{color:#bf3444}
+.ethan-board .discussion-owner-actions .discussion-delete:hover{background:#fff0f1;color:#a92736}
+.ethan-board .discussion-category{display:inline-flex;margin:0 0 7px}
+.ethan-board .discussion-body{margin:8px 0 12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.ethan-board .post-actions{display:flex;align-items:center;gap:16px;border-top:1px solid #e2e7ee;margin-top:14px;padding-top:12px;color:#67748a;font-size:11px}
+.ethan-board .post-action{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:#67748a;padding:0;font-size:11px}
+.ethan-board .post-action:hover{color:#1464e5}
+.ethan-board .post-action.liked{color:#e14b70;font-weight:800}
+.ethan-board .reply-item{margin-top:8px;padding:9px 12px;border-radius:8px;background:#eef2f8;overflow-wrap:anywhere}
+.ethan-board .reply-item strong{margin-right:5px}
+.ethan-board .reply-form{align-items:center;flex-wrap:nowrap;gap:8px;margin-top:10px}
+.ethan-board .reply-form>.input{flex:1;min-width:0;margin:0;border:0;background:#f6f8fb}
+.ethan-board .reply-form>.btn{flex-shrink:0;min-height:36px;padding:6px 10px;line-height:1.2}
+.ethan-board-resources .resources-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}
+.ethan-board-resources .resources-form label{display:grid;gap:5px}
+.ethan-board-resources .resources-form .input{margin:0}
+.ethan-board-resources .resources-form .span-all{grid-column:1/-1}
+.ethan-board .grid>.resource-card{position:relative;min-width:0;padding:15px 15px 58px;border:0;border-radius:14px;background:#fff}
+.ethan-board .resource-card-header{min-height:34px;margin-bottom:8px}
+.ethan-board .resource-card-header .actions{position:absolute;top:12px;right:12px;margin:0}
+.ethan-board .resource-card h3{padding-right:72px;color:#1464e5}
+.ethan-board .resource-card .resource-description{min-height:36px;margin-bottom:10px}
+.ethan-board .resource-card .resource-footer{position:absolute;right:15px;bottom:14px;left:15px;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0}
+.ethan-board .resource-card .resource-footer .muted{max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ethan-board .resource-card .resource-footer .btn{flex:0 0 auto}
+@media(max-width:980px){.ethan-board .heading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px}.ethan-board .heading>div:first-child{grid-column:1/-1}}
+@media(max-width:600px){.ethan-board .heading{grid-template-columns:minmax(0,1fr)}.ethan-board .heading>div:first-child{grid-column:auto}.ethan-board .heading>.btn{justify-self:start}.ethan-board .resources-form{grid-template-columns:minmax(0,1fr)}.ethan-board-resources .resources-form .span-all{grid-column:auto}.ethan-board .discussion-filters{max-width:none}.ethan-board .discussion-filters>label{flex-basis:100%}.ethan-board .discussion-filters>.muted{align-self:flex-start}.ethan-board .post-card{padding:14px}.ethan-board .resource-card .resource-footer{align-items:flex-start;flex-direction:column}.ethan-board .resource-card .resource-footer .muted{max-width:100%}.ethan-board .grid>.resource-card{padding-bottom:82px}}
