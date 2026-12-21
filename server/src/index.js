@@ -11,6 +11,7 @@ import postRoutes from "./routes/postRoutes.js";
 import resourceRoutes from "./routes/resourceRoutes.js";
 import studentRoutes from "./routes/studentRoutes.js";
 import messageRoutes from "./routes/messageRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
 import http from "node:http";
 import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
@@ -41,6 +42,7 @@ app.use("/api/posts", postRoutes);
 app.use("/api/resources", resourceRoutes);
 app.use("/api/students", studentRoutes);
 app.use("/api/messages", messageRoutes);
+app.use("/api/admin", adminRoutes);
 
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
 app.get("/api/meetings/ice", protect, asyncHandler(async (req, res) => {
