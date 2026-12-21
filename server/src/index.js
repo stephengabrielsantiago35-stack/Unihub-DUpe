@@ -18,7 +18,7 @@ import jwt from "jsonwebtoken";
 import User from "./models/User.js";
 import StudyGroup from "./models/StudyGroup.js";
 import crypto from "node:crypto";
-import { protect } from "./middleware/auth.js";
+import { isAdminEmail, protect } from "./middleware/auth.js";
 import { asyncHandler } from "./middleware/asyncHandler.js";
 
 dotenv.config();
@@ -87,9 +87,10 @@ const PORT = Number(process.env.PORT) || 5000;
 io.use(async (socket, next) => {
   try {
     const payload = jwt.verify(socket.handshake.auth?.token || "", process.env.JWT_SECRET);
-    const user = await User.findById(payload.id).select("name avatarUrl");
+    const user = await User.findById(payload.id).select("name avatarUrl email role");
     if (!user) return next(new Error("Account not found."));
-    socket.user = { id: user._id.toString(), name: user.name, avatarUrl: user.avatarUrl || "" };
+    if (isAdminEmail(user.email) && user.role !== "admin") { user.role = "admin"; await user.save(); }
+    socket.user = { id: user._id.toString(), name: user.name, avatarUrl: user.avatarUrl || "", role: user.role || "student", isAdmin: user.role === "admin" || isAdminEmail(user.email) };
     socket.join(`user:${socket.user.id}`);
     next();
   } catch { next(new Error("Please sign in again.")); }
@@ -184,7 +185,7 @@ io.on("connection", socket => {
       if (current.size >= 8 && !current.has(socket.user.id)) return reply({ error: "This study room has reached its 8 participant limit." });
       const existing = [...current.values()].filter(person => person.userId !== socket.user.id);
       await socket.join(room);
-      current.set(socket.user.id, { userId: socket.user.id, socketId: socket.id, name: socket.user.name, avatarUrl: socket.user.avatarUrl, host: group.meeting.host.toString() === socket.user.id });
+      current.set(socket.user.id, { userId: socket.user.id, socketId: socket.id, name: socket.user.name, avatarUrl: socket.user.avatarUrl, isAdmin: socket.user.isAdmin, host: group.meeting.host.toString() === socket.user.id });
       participants.set(room, current);
       socket.data.meetingId = room;
       socket.data.groupId = group._id.toString();
@@ -275,7 +276,7 @@ io.on("connection", socket => {
     const safeHost = String(host || "unknown").replace(/[^a-zA-Z0-9.:-]/g, "").slice(0, 128);
     console.warn(`[meeting] Browser could not reach ICE server ${safeHost} (error ${code}).`);
   });
-  socket.on("meeting:chat", ({ message }) => { const text = String(message || "").trim().slice(0, 2000); if (text && socket.data.meetingId) io.to(socket.data.meetingId).emit("meeting:chat", { id: crypto.randomUUID(), senderId: socket.user.id, senderName: socket.user.name, message: text, sentAt: new Date().toISOString() }); });
+  socket.on("meeting:chat", ({ message }) => { const text = String(message || "").trim().slice(0, 2000); if (text && socket.data.meetingId) io.to(socket.data.meetingId).emit("meeting:chat", { id: crypto.randomUUID(), senderId: socket.user.id, senderName: socket.user.name, senderIsAdmin: socket.user.isAdmin, message: text, sentAt: new Date().toISOString() }); });
   socket.on("participant:media", state => { if (socket.data.meetingId) socket.to(socket.data.meetingId).emit("participant:media", { userId: socket.user.id, muted: !state?.audio, cameraOff: !state?.video }); });
   socket.on("meeting:remove", async ({ userId }) => { const room = socket.data.meetingId; const group = await StudyGroup.findById(socket.data.groupId); if (!room || !group || group.meeting.host.toString() !== socket.user.id) return; const target = [...(participants.get(room)?.values() || [])].find(person => person.userId === userId); if (target) io.to(target.socketId).emit("meeting:removed"); });
   socket.on("meeting:leave", () => leaveSocket(socket));

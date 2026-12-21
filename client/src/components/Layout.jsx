@@ -33,7 +33,7 @@ export default function Layout(){
    <div className="nav-caption">Workspace</div>
    <nav>{[...items,...(user?.isAdmin?[["/admin","Administrator","settings"]]:[])].map(([to,label,icon])=><NavLink key={to} end={to==="/"} to={to} className={({isActive})=>"navlink"+(isActive?" active":"")}><span className="nav-icon"><Icon name={icon}/></span>{label}{to==="/messages"&&unreadMessageCount>0&&<span className="nav-unread-badge" aria-label={`${unreadMessageCount} unread messages`}>{unreadMessageCount>99?"99+":unreadMessageCount}</span>}</NavLink>)}</nav>
    <div className="sidebar-bottom">
-    <div className="sidebar-user"><Avatar user={user}/><div><strong>{user?.name||"UniHub Student"}</strong><small>{user?.course||"Student account"}</small></div></div>
+    <div className="sidebar-user"><Avatar user={user}/><div><strong>{user?.name||"UniHub Student"}{user?.isAdmin&&<span className="admin-name-badge">Admin</span>}</strong><small>{user?.course||"Student account"}</small></div></div>
     <button className="logout" onClick={()=>{logout();nav("/login")}}><Icon name="logout"/> Sign Out</button>
    </div>
   </aside>
@@ -46,7 +46,7 @@ export default function Layout(){
        {showNotices&&<div className="notice-menu"><div className="panel-heading"><strong>Notifications</strong><button className="icon-button" aria-label="Close notifications" onClick={()=>setShowNotices(false)}><Icon name="close"/></button></div>{messageConversations.slice(0,8).map(conversation=>{const isNew=conversation.unreadCount>0;return <button className={`notice-item ${isNew?"is-new":"is-read"}`} key={`message-${conversation.student._id}`} onClick={()=>openConversationNotice(conversation)}><span className="notice-symbol message"><Icon name="messages"/></span><span className="notice-copy"><strong>{isNew?`New message from ${conversation.student.name}`:conversation.student.name}</strong><small>{conversation.lastMessage?.body||"Open conversation"}</small></span><span className={`notice-state ${isNew?"is-new":"is-read"}`}>{isNew?"New":"Seen"}</span></button>})}{notices.map(notice=>{const key=`${notice.kind}:${notice.id}`,isNew=!readNoticeIds.has(key);return <button className={`notice-item ${isNew?"is-new":"is-read"}`} key={key} onClick={()=>{markNoticeRead(key);nav(notice.kind==="assignment"?"/assignments":"/events");setShowNotices(false)}}><span className={"notice-symbol "+notice.kind}><Icon name={notice.kind==="assignment"?"assignments":"calendar"}/></span><span className="notice-copy"><strong>{notice.title}</strong><small>{notice.detail}</small></span><span className={`notice-state ${isNew?"is-new":"is-read"}`}>{isNew?"New":"Seen"}</span></button>})}{!notices.length&&!messageConversations.length&&<p className="muted">You're all caught up.</p>}</div>}
      </div>
      <button className="icon-button theme-toggle" aria-label="Toggle dark mode" title={dark?"Switch to light mode":"Switch to dark mode"} onClick={()=>setDark(v=>!v)}><Icon name={dark?"sun":"moon"}/></button>
-     <button className="top-profile profile-trigger" onClick={()=>nav("/profile")}><Avatar user={user}/><span>{firstName}</span></button>
+     <button className="top-profile profile-trigger" onClick={()=>nav("/profile")}><Avatar user={user}/><span>{firstName}{user?.isAdmin&&<span className="admin-name-badge">Admin</span>}</span></button>
     </div>
    </header>
    <main className="content"><Outlet/></main>

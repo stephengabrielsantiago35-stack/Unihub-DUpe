@@ -24,7 +24,7 @@ export const listResources = async (req, res) => {
   if (subject) filter.subject = subject;
 
   const [items, totalCount] = await Promise.all([
-    Resource.find(filter).populate("uploadedBy", "name avatarUrl").sort("-createdAt").lean(),
+    Resource.find(filter).populate("uploadedBy", "name avatarUrl role").sort("-createdAt").lean(),
     Resource.countDocuments(filter),
   ]);
   res.json({ items, totalCount });
@@ -37,7 +37,7 @@ export const createResource = async (req, res) => {
   if (!normalizedUrl) return res.status(400).json({ message: "Enter a valid HTTP or HTTPS resource link." });
   if (!validOptionalText(description, 2000) || !validOptionalText(subject, 100)) return res.status(400).json({ message: "Description or subject is too long." });
   const resource = await Resource.create({ title: title.trim(), description, subject, url: normalizedUrl, uploadedBy: req.user.id });
-  res.status(201).json(await resource.populate("uploadedBy", "name avatarUrl"));
+  res.status(201).json(await resource.populate("uploadedBy", "name avatarUrl role"));
 };
 
 export const updateResource = async (req, res) => {
@@ -61,7 +61,7 @@ export const updateResource = async (req, res) => {
     changes.url = normalizedUrl;
   }
   if (!Object.keys(changes).length) return res.status(400).json({ message: "No resource changes were provided." });
-  const resource = await Resource.findOneAndUpdate({ _id: req.params.id, uploadedBy: req.user.id }, { $set: changes }, { new: true, runValidators: true }).populate("uploadedBy", "name avatarUrl");
+  const resource = await Resource.findOneAndUpdate({ _id: req.params.id, uploadedBy: req.user.id }, { $set: changes }, { new: true, runValidators: true }).populate("uploadedBy", "name avatarUrl role");
   if (!resource) return res.status(404).json({ message: "Resource not found." });
   res.json(resource);
 };

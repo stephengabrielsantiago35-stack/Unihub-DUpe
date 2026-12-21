@@ -1,6 +1,6 @@
 import Post from "../models/Post.js";
 
-const populatePost = (query) => query.populate("author", "name avatarUrl").populate("replies.author", "name avatarUrl");
+const populatePost = (query) => query.populate("author", "name avatarUrl role").populate("replies.author", "name avatarUrl role");
 const cleanTags = (tags) => Array.isArray(tags) ? [...new Set(tags.filter((tag) => typeof tag === "string").map((tag) => tag.trim()).filter(Boolean))].slice(0, 12) : [];
 const validText = (value, max) => typeof value === "string" && value.trim().length > 0 && value.trim().length <= max;
 
@@ -17,7 +17,7 @@ export const listPosts = async (req, res) => {
   if (category) filter.category = category;
 
   const [items, totalCount] = await Promise.all([
-    Post.find(filter).sort("-createdAt").populate("author", "name avatarUrl").populate("replies.author", "name avatarUrl").lean(),
+    Post.find(filter).sort("-createdAt").populate("author", "name avatarUrl role").populate("replies.author", "name avatarUrl role").lean(),
     Post.countDocuments(filter),
   ]);
   res.json({ items: items.map((post) => ({ ...post, replyCount: post.replies?.length || 0 })), totalCount });
@@ -60,7 +60,7 @@ export const replyPost = async (req, res) => {
   if (!post) return res.status(404).json({ message: "Post not found." });
   post.replies.push({ author: req.user.id, body: body.trim() });
   await post.save();
-  await post.populate("replies.author", "name avatarUrl");
+  await post.populate("replies.author", "name avatarUrl role");
   res.json(post);
 };
 

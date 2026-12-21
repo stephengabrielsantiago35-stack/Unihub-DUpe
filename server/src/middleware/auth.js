@@ -1,8 +1,11 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 
-const configuredAdmins = (process.env.ADMIN_EMAILS || "santiagogabrielstephen@gmail.com,gabrielsyephen@gmail.com").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean);
-export const isAdminEmail = (email) => configuredAdmins.includes(String(email || "").trim().toLowerCase());
+const defaultAdminEmails = ["santiagogabrielstephen@gmail.com", "gabrielsyephen@gmail.com"];
+export const isAdminEmail = (email) => {
+  const configuredAdmins = (process.env.ADMIN_EMAILS || "").split(",").map((item) => item.trim().toLowerCase()).filter(Boolean);
+  return [...defaultAdminEmails, ...configuredAdmins].includes(String(email || "").trim().toLowerCase());
+};
 
 export const protect = async (req, res, next) => {
   const header = req.headers.authorization;
@@ -17,7 +20,11 @@ export const protect = async (req, res, next) => {
       return res.status(401).json({ message: "Account not found. Please sign in again." });
     }
     req.user.email = user.email;
-    req.user.role = isAdminEmail(user.email) ? "admin" : (user.role || "student");
+    if (isAdminEmail(user.email) && user.role !== "admin") {
+      await User.updateOne({ _id: user._id }, { $set: { role: "admin" } });
+      user.role = "admin";
+    }
+    req.user.role = user.role || "student";
     next();
   } catch {
     return res.status(401).json({ message: "Invalid token" });

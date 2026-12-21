@@ -13,7 +13,7 @@ export const listGroups = async (req, res) => {
   }
   if (subject) query.subject = new RegExp(`^${escapeRegex(subject)}$`, "i");
   if (course) query.course = new RegExp(`^${escapeRegex(course)}$`, "i");
-  const groups = await StudyGroup.find(query).populate("owner", "name").populate("members", "name").sort("-createdAt");
+  const groups = await StudyGroup.find(query).populate("owner", "name role").populate("members", "name role").sort("-createdAt");
   res.json(groups);
 };
 export const createGroup = async (req, res) => {
@@ -21,7 +21,7 @@ export const createGroup = async (req, res) => {
   const subject = cleanText(req.body.subject, 80);
   if (!name || !subject) return res.status(400).json({ message: "Group name and subject are required." });
   const g = await StudyGroup.create({ name, subject, course: cleanText(req.body.course, 80), description: cleanText(req.body.description, 1000), meetingDetails: cleanText(req.body.meetingDetails, 200), university: cleanText(req.body.university, 100), owner: req.user.id, members: [req.user.id] });
-  res.status(201).json(await g.populate("owner members", "name"));
+  res.status(201).json(await g.populate("owner members", "name role"));
 };
 
 export const updateGroup = async (req, res) => {
@@ -38,7 +38,7 @@ export const updateGroup = async (req, res) => {
   g.meetingDetails = cleanText(req.body.meetingDetails, 200);
   g.university = cleanText(req.body.university, 100);
   await g.save();
-  res.json(await g.populate("owner members", "name"));
+  res.json(await g.populate("owner members", "name role"));
 };
 
 export const deleteGroup = async (req, res) => {
@@ -60,7 +60,7 @@ export const startMeeting = async (req, res) => {
 };
 
 export const getMeeting = async (req, res) => {
-  const g = await StudyGroup.findOne({ "meeting.id": req.params.meetingId, "meeting.active": true }).populate("members", "name avatarUrl").populate("owner", "name");
+  const g = await StudyGroup.findOne({ "meeting.id": req.params.meetingId, "meeting.active": true }).populate("members", "name avatarUrl role").populate("owner", "name role");
   if (!g) return res.status(404).json({ message: "This meeting has ended or does not exist." });
   if (!g.members.some(m => m._id.toString() === req.user.id)) return res.status(403).json({ message: "Join this study group before entering its meeting." });
   res.json({ meetingId: g.meeting.id, groupId: g._id, groupName: g.name, hostId: g.meeting.host.toString(), members: g.members });

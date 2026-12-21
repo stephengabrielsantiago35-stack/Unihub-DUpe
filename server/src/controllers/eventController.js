@@ -4,7 +4,7 @@ import Event from "../models/Event.js";
 const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const cleanText = (value, maxLength) => typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 const validDate = value => value && !Number.isNaN(new Date(value).getTime());
-const populated = query => query.populate("createdBy", "name avatarUrl").populate("attendees", "name avatarUrl");
+const populated = query => query.populate("createdBy", "name avatarUrl role").populate("attendees", "name avatarUrl role");
 
 export const listEvents = async (req, res) => {
   const query = {};

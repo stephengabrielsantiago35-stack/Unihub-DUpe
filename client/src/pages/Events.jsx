@@ -2,6 +2,8 @@ import React, { useCallback, useContext, useEffect, useMemo, useState } from "re
 import { useNavigate } from "react-router-dom";
 import api from "../api/axios.js";
 import { AuthContext } from "../context/AuthContext.jsx";
+import Icon from "../components/Icon.jsx";
+import AdminBadge from "../components/AdminBadge.jsx";
 
 const categories = ["Academic", "Career", "Social", "Sports", "Workshop", "Other"];
 const blankEvent = { title: "", description: "", date: "", location: "", category: "Academic" };
@@ -105,10 +107,10 @@ export default function Events() {
   return <>
     <div className="page-header events-page-header">
       <div><div className="eyebrow">What’s happening on campus</div><h1>University Events</h1><p className="subtitle">Browse campus events, register, and keep track of what’s coming up.</p></div>
-      <button className="btn" onClick={() => { if (showForm) closeForm(); else { setForm(blankEvent); setEditingId(""); setShowForm(true); } }}>＋ Add event</button>
+      <button className="btn" onClick={() => { if (showForm) closeForm(); else { setForm(blankEvent); setEditingId(""); setShowForm(true); } }}><Icon name="plus"/> Add event</button>
     </div>
     {error && <p className="error-text" role="alert">{error}</p>}
-    {showForm && <section className="card event-form-card"><div className="panel-heading"><h2>{editingId ? "Edit event" : "Create an event"}</h2><button className="icon-button" aria-label="Close event form" onClick={closeForm}>×</button></div>
+    {showForm && <section className="card event-form-card"><div className="panel-heading"><h2>{editingId ? "Edit event" : "Create an event"}</h2><button className="icon-button" aria-label="Close event form" onClick={closeForm}><Icon name="close"/></button></div>
       <form className="form-grid event-form" onSubmit={submit}>
         <label>Event title<input className="input" required maxLength="120" value={form.title} onChange={event => setForm({ ...form, title: event.target.value })}/></label>
         <label>Date and time<input className="input" required type="datetime-local" min={minDateTime} value={form.date} onChange={event => setForm({ ...form, date: event.target.value })}/></label>
@@ -139,9 +141,9 @@ export default function Events() {
       </section>
 
       <section className="panel event-list-panel"><div className="panel-heading"><h2>{selectedDate ? `Events on ${new Date(`${selectedDate}T12:00:00`).toLocaleDateString()}` : period === "past" ? "Past events" : period === "all" ? "All events" : "Upcoming events"}</h2><span className="muted">{loading ? "Loading…" : `${visibleEvents.length} ${visibleEvents.length === 1 ? "event" : "events"}`}</span></div>
-        {loading ? <div className="empty">Loading events…</div> : visibleEvents.length === 0 ? <div className="empty"><div className="icon">▦</div><p>No events match these filters.</p></div> : <div className="event-list">{visibleEvents.map((event, index) => <article className="event-row" key={event._id}>
+        {loading ? <div className="empty">Loading events…</div> : visibleEvents.length === 0 ? <div className="empty"><div className="icon"><Icon name="calendar" size={28}/></div><p>No events match these filters.</p></div> : <div className="event-list">{visibleEvents.map((event, index) => <article className="event-row" key={event._id}>
           <div className={`event-art event-art-${index % 3}`}>{event.category || "EVENT"}</div>
-          <div className="event-info"><div className="event-card-heading"><span className="event-category-tag">{event.category || "Other"}</span><small>{event.attendees?.length || 0} registered</small></div><h3>{event.title}</h3><p>◷ &nbsp;{new Date(event.date).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</p><p>⌖ &nbsp;{event.location || "Location to be announced"}</p><p className="event-description">{event.description || "No description provided."}</p><small className="muted">Organised by {event.createdBy?.name || "UniHub student"}</small></div>
+          <div className="event-info"><div className="event-card-heading"><span className="event-category-tag">{event.category || "Other"}</span><small>{event.attendees?.length || 0} registered</small></div><h3>{event.title}</h3><p><Icon name="clock" size={16}/> &nbsp;{new Date(event.date).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</p><p><Icon name="location" size={16}/> &nbsp;{event.location || "Location to be announced"}</p><p className="event-description">{event.description || "No description provided."}</p><small className="muted">Organised by {event.createdBy?.name || "UniHub student"} <AdminBadge user={event.createdBy}/></small></div>
           <div className="event-actions"><button className="btn btn-sm btn-ghost" onClick={() => navigate(`/events/${event._id}`)}>Details</button>{organizer(event) && <><button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => edit(event)}>Edit</button><button className="btn btn-sm btn-danger" disabled={busy} onClick={() => remove(event)}>Delete</button></>}{!organizer(event) && <button className={`btn btn-sm${attending(event) ? " btn-ghost" : ""}`} disabled={busy || new Date(event.date) <= new Date()} onClick={() => rsvp(event)}>{attending(event) ? "Cancel registration" : "Register"}</button>}</div>
         </article>)}</div>}
       </section>
