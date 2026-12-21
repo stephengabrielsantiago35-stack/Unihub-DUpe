@@ -1,20 +1,125 @@
-import React,{useEffect,useState}from"react";
-import api from"../api/axios.js";
-import{AuthContext}from"../context/AuthContext.jsx";
-import Avatar from"../components/Avatar.jsx";
-export default function Board(){
- const{user}=React.useContext(AuthContext);
- const[posts,setPosts]=useState([]),[form,setForm]=useState({title:"",body:"",tags:""}),[reply,setReply]=useState({}),[q,setQ]=useState(""),[showForm,setShowForm]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false);
- const load=()=>api.get("/posts").then(r=>{setPosts(r.data);setError("")}).catch(()=>setError("Couldn't load discussions."));
- useEffect(()=>{load()},[]);
- const filtered=posts.filter(p=>(p.title+p.body+(p.tags||[]).join(" ")).toLowerCase().includes(q.toLowerCase()));
- const create=async e=>{e.preventDefault();setBusy(true);setError("");try{await api.post("/posts",{title:form.title,body:form.body,tags:form.tags.split(",").map(t=>t.trim()).filter(Boolean)});setForm({title:"",body:"",tags:""});setShowForm(false);await load()}catch(x){setError(x.response?.data?.message||"Could not publish your post.")}finally{setBusy(false)}};
- const replyTo=async id=>{if(!reply[id]?.trim())return;setBusy(true);try{await api.post(`/posts/${id}/reply`,{body:reply[id]});setReply({...reply,[id]:""});await load()}catch(x){setError(x.response?.data?.message||"Could not send reply.")}finally{setBusy(false)}};
- const like=async id=>{try{await api.post(`/posts/${id}/like`);await load()}catch(x){setError(x.response?.data?.message||"Could not update like.")}};
- return <><div className="page-header"><div><div className="eyebrow">Learn together</div><h1>Discussion Board</h1><p className="subtitle">Share ideas, ask questions and discuss topics with your community.</p></div><button className="btn" onClick={()=>setShowForm(v=>!v)}>＋ New Post</button></div>
- {error&&<p className="error-text" role="alert">{error}</p>}
- {showForm&&<section className="card"><h3>Start a discussion</h3><form onSubmit={create}><input className="input" required placeholder="Post title" value={form.title} onChange={e=>setForm({...form,title:e.target.value})}/><textarea className="input" required rows="3" placeholder="What's on your mind?" value={form.body} onChange={e=>setForm({...form,body:e.target.value})}/><input className="input" placeholder="Tags (comma separated)" value={form.tags} onChange={e=>setForm({...form,tags:e.target.value})}/><button className="btn" disabled={busy}>{busy?"Publishing...":"Publish post"}</button></form></section>}
- <section className="panel"><input className="input search-inline" placeholder="Search discussions..." value={q} onChange={e=>setQ(e.target.value)}/></section>
- {filtered.length===0?<div className="empty"><div className="icon">💬</div><p>No discussions yet. Be the first to start one.</p></div>:filtered.map(p=>{const liked=(p.likes||[]).some(x=>(typeof x==="string"?x:x._id)===user?._id);return <article className="post-card" key={p._id}><div className="post-author"><Avatar user={p.author}/><div><strong>{p.author?.name||"UniHub student"}</strong><small>{new Date(p.createdAt).toLocaleString()}</small></div></div><h3>{p.title}</h3><p>{p.body}</p>{p.tags?.length>0&&<div className="tag-row">{p.tags.map(t=><span className="badge" key={t}>#{t}</span>)}</div>}<div className="post-actions"><button className={"post-action"+(liked?" liked":"")} onClick={()=>like(p._id)}>♡ &nbsp;{p.likes?.length||0} Likes</button><span>▢ &nbsp;{p.replies?.length||0} replies</span></div>{p.replies?.map((r,i)=><div className="reply-item" key={i}><strong>{r.author?.name||"Student"} </strong><span>{r.body}</span></div>)}<form className="row reply-form" onSubmit={e=>{e.preventDefault();replyTo(p._id)}}><input className="input" placeholder="Write a reply..." value={reply[p._id]||""} onChange={e=>setReply({...reply,[p._id]:e.target.value})}/><button className="btn btn-sm" disabled={busy}>Reply</button></form></article>})}
- </>;
+import { useContext, useEffect, useState } from "react";
+import api from "../api/axios.js";
+import { AuthContext } from "../context/AuthContext.jsx";
+import Avatar from "../components/Avatar.jsx";
+import Icon from "../components/Icon.jsx";
+
+const emptyForm = { title: "", body: "", tags: "", category: "General" };
+const categories = ["General", "Announcements", "Help"];
+
+export default function Board() {
+  const { user } = useContext(AuthContext);
+  const [posts, setPosts] = useState([]);
+  const [form, setForm] = useState(emptyForm);
+  const [reply, setReply] = useState({});
+  const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [editingId, setEditingId] = useState(null);
+  const [showForm, setShowForm] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    try {
+      const { data } = await api.get("/posts");
+      setPosts(data);
+      setError("");
+    } catch {
+      setError("Could not load discussions.");
+    }
+  };
+  useEffect(() => { void load(); }, []);
+
+  const availableCategories = [...new Set([...categories, ...posts.map((post) => post.category || "General")])].sort();
+  const filtered = posts.filter((post) => {
+    const text = `${post.title} ${post.body} ${(post.tags || []).join(" ")} ${post.category || "General"}`.toLowerCase();
+    return text.includes(query.toLowerCase()) && (!categoryFilter || (post.category || "General") === categoryFilter);
+  });
+
+  const resetForm = () => { setForm(emptyForm); setEditingId(null); setShowForm(false); };
+  const savePost = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const payload = { title: form.title.trim(), body: form.body.trim(), tags: form.tags.split(",").map((tag) => tag.trim()).filter(Boolean), category: form.category };
+    try {
+      if (editingId) await api.patch(`/posts/${editingId}`, payload);
+      else await api.post("/posts", payload);
+      resetForm();
+      await load();
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Could not save your post.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startEdit = (post) => {
+    setEditingId(post._id);
+    setForm({ title: post.title, body: post.body, tags: (post.tags || []).join(", "), category: post.category || "General" });
+    setShowForm(true);
+    setError("");
+  };
+
+  const removePost = async (post) => {
+    if (!window.confirm(`Delete “${post.title}”? This cannot be undone.`)) return;
+    setError("");
+    try {
+      await api.delete(`/posts/${post._id}`);
+      if (editingId === post._id) resetForm();
+      setPosts((current) => current.filter((item) => item._id !== post._id));
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Could not delete your post.");
+    }
+  };
+
+  const replyTo = async (event, postId) => {
+    event.preventDefault();
+    const body = (reply[postId] || "").trim();
+    if (!body) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.post(`/posts/${postId}/reply`, { body });
+      setReply((current) => ({ ...current, [postId]: "" }));
+      await load();
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Could not send your reply.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const like = async (postId) => {
+    try {
+      await api.post(`/posts/${postId}/like`);
+      await load();
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Could not update the like.");
+    }
+  };
+
+  return <>
+    <div className="page-header"><div><div className="eyebrow">Learn together</div><h1>Discussion Board</h1><p className="subtitle">Share ideas, ask questions and discuss topics with your community.</p></div><button type="button" className="btn" onClick={() => { if (showForm) resetForm(); else setShowForm(true); }}><Icon name="plus" size={16}/>{showForm ? "Close form" : "New post"}</button></div>
+    {error && <p className="error-text" role="alert">{error}</p>}
+    {showForm && <section className="card"><h3>{editingId ? "Edit discussion" : "Start a discussion"}</h3><form className="form-grid" onSubmit={savePost}>
+      <label>Post title<input className="input" maxLength={180} required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="What would you like to discuss?"/></label>
+      <label>Category<select className="input" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
+      <label className="span-all">Description<textarea className="input" rows="4" maxLength={5000} required value={form.body} onChange={(event) => setForm({ ...form, body: event.target.value })} placeholder="Add details or ask a question..."/></label>
+      <label className="span-all">Tags<input className="input" value={form.tags} onChange={(event) => setForm({ ...form, tags: event.target.value })} placeholder="Comma-separated, optional"/></label>
+      <div className="row span-all"><button className="btn" disabled={busy}>{busy ? "Saving..." : editingId ? "Save changes" : "Publish post"}</button><button className="btn btn-ghost" type="button" disabled={busy} onClick={resetForm}>Cancel</button></div>
+    </form></section>}
+    <section className="panel discussion-filters" role="search" aria-label="Filter discussions"><input className="input search-inline" aria-label="Search discussions" placeholder="Search discussions..." value={query} onChange={(event) => setQuery(event.target.value)}/><select className="input search-inline" aria-label="Filter by category" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}><option value="">All categories</option>{availableCategories.map((category) => <option key={category}>{category}</option>)}</select><span className="muted">{filtered.length} {filtered.length === 1 ? "post" : "posts"}</span></section>
+    {filtered.length === 0 ? <div className="empty"><div className="icon"><Icon name="board" size={28}/></div><p>No discussions found.</p></div> : filtered.map((post) => {
+      const isAuthor = post.author?._id === user?._id;
+      const isLiked = (post.likes || []).some((item) => (typeof item === "string" ? item : item._id) === user?._id);
+      return <article className="post-card" key={post._id}>
+        <div className="discussion-post-top"><div className="post-author"><Avatar user={post.author}/><div><strong>{post.author?.name || "UniHub student"}</strong><small><time dateTime={post.createdAt}>{new Date(post.createdAt).toLocaleString()}</time></small></div></div>{isAuthor && <div className="discussion-owner-actions"><button className="icon-button" type="button" aria-label={`Edit ${post.title}`} title="Edit post" onClick={() => startEdit(post)}><Icon name="edit" size={17}/></button><button className="icon-button discussion-delete" type="button" aria-label={`Delete ${post.title}`} title="Delete post" onClick={() => removePost(post)}><Icon name="trash" size={17}/></button></div>}</div>
+        <span className="badge discussion-category">{post.category || "General"}</span><h3>{post.title}</h3><p className="discussion-body">{post.body}</p>{post.tags?.length > 0 && <div className="tag-row">{post.tags.map((tag) => <span className="badge" key={tag}>#{tag}</span>)}</div>}
+        <div className="post-actions"><button className={`post-action${isLiked ? " liked" : ""}`} type="button" onClick={() => like(post._id)}><Icon name="heart" size={16}/> {post.likes?.length || 0} likes</button><span><Icon name="reply" size={16}/> {post.replies?.length || 0} replies</span></div>
+        {post.replies?.map((item, index) => <div className="reply-item" key={item._id || `${post._id}-${index}`}><strong>{item.author?.name || "Student"}</strong><span>{item.body}</span></div>)}
+        <form className="row reply-form" onSubmit={(event) => replyTo(event, post._id)}><input className="input" aria-label={`Reply to ${post.title}`} maxLength={2000} placeholder="Write a reply..." value={reply[post._id] || ""} onChange={(event) => setReply({ ...reply, [post._id]: event.target.value })}/><button className="btn btn-sm" disabled={busy || !reply[post._id]?.trim()}>Reply</button></form>
+      </article>;
+    })}
+  </>;
 }

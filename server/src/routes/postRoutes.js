@@ -1,10 +1,12 @@
 import { Router } from "express";
-import { listPosts, createPost, replyPost, toggleLike } from "../controllers/postController.js";
+import { listPosts, createPost, updatePost, deletePost, replyPost, toggleLike } from "../controllers/postController.js";
 import { protect } from "../middleware/auth.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 const r = Router();
 r.get("/", asyncHandler(listPosts));
 r.post("/", protect, asyncHandler(createPost));
+r.patch("/:id", protect, asyncHandler(updatePost));
+r.delete("/:id", protect, asyncHandler(deletePost));
 r.post("/:id/reply", protect, asyncHandler(replyPost));
 r.post("/:id/like", protect, asyncHandler(toggleLike));
 export default r;
